@@ -1,13 +1,9 @@
 extends Node
-## Spawns ghosts (kötü ruhlar) after redeems. Memories call:
-##   get_tree().call_group("ghost_spawner", "queue_ghosts", n)
-## Queued ghosts appear only once dialogue is closed and the player can move;
-## never during endings. At most MAX_ALIVE at once.
+## Spawns ghosts (gölge ruhlar) after redeemed doors. Max 4 alive so pacing stays calm.
 
 const GHOST_SCENE := preload("res://scenes/actors/ghost.tscn")
-const MAX_ALIVE := 5
+const MAX_ALIVE := 4
 
-## Set by main.
 var player: Node2D
 var container: Node2D
 var enabled := true
@@ -32,7 +28,6 @@ func alive_count() -> int:
 	return n
 
 
-## Ending start: stop spawning and remove every ghost.
 func clear_all() -> void:
 	enabled = false
 	_pending = 0
@@ -48,15 +43,14 @@ func _process(_delta: float) -> void:
 	while _pending > 0 and alive_count() < MAX_ALIVE:
 		_pending -= 1
 		_spawn_one()
-	# extra ghosts beyond the cap are simply dropped ("keep it small")
 	_pending = 0
 
 
 func _spawn_one() -> void:
 	var g: Node2D = GHOST_SCENE.instantiate()
 	g.target = player
-	var side := -1.0 if randf() < 0.5 else 1.0
-	var pos := player.global_position + Vector2(side * randf_range(420.0, 650.0), 0.0)
+	var side := -1.0 if randf() < 0.35 else 1.0
+	var pos := player.global_position + Vector2(side * randf_range(440.0, 680.0), 0.0)
 	pos.y = randf_range(10.0, 130.0)
 	container.add_child(g)
 	g.global_position = pos

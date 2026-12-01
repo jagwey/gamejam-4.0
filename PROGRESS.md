@@ -33,6 +33,7 @@ Ref: attachment "şimdi karakter gözlerini bir simsiy.txt"
 - [x] Google Flow + Flow Music (Lyria 3.5): 21 temel chibi görsel + 11 özgün sahne müziği (`assets/audio/music/*.ogg`) ve 22 CC0/CC-BY SFX (`assets/audio/sfx/*.ogg`) üretildi (`assets/audio/ATTRIBUTION.md`)
 - [x] EPİLOG (kullanıcı 2026-12-01): her finalden sonra `"Onun bir adı yoktu."` + 10 sn tamamen `#000000` siyah yansıma ekranı eklendi (`scripts/world/ending.gd`)
 - [x] RELEASE (2026-12-01): smoke test → Windows export (`build/windows/Esinti.exe`) → `C:\Users\Osman\Games\Esinti` kurulum + masaüstü kısayolu → git commit/push + `gh release create v1.0`
+- [x] v2.0 (2026-12-02): Mürekkep & Altın Esinti UI/UX/GUI (SIL OFL 1.1 değişken Lora/Nunito fontlar + `FontVariation`, şeffaf chibi portreler, `Atmosphere`/`PauseMenu`/`FeatherHUD`/`SpeechBubble`/`InteractPrompt`), placeholder'ların temizlenip stil uyumlu v2.0 asset ve shader'ların eklenmesi, 14.800 px Anılar Koridoru (4 oynanabilir anı odası + keşif noktaları, 5 `CorridorEcho`, felsefi Başmelek S&C, `MirrorPool`), barışçıl Esinti Dalgası, 1. tekil Türkçe senaryo, saf motor içi 3 son + gerçek ekip jeneriği (OSMAN, FATİH, AYDIN, ARDA, EDA), `smoke_test.gd` tam geçiş (`SMOKE EXIT: 0`) → Windows export + `Esinti-v2.0-win64.zip` → `C:\Users\Osman\Games\Esinti` kurulum güncellemesi → git commit/push + `gh release create v2.0`
 - [x] Motor / teknoloji seçimi (Godot 4.7.2, 2D)
 - [x] Core loop prototipi (iskelet içinde; düşmanlar ve final yok)
 

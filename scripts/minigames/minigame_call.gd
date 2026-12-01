@@ -1,15 +1,15 @@
 extends "res://scripts/minigames/minigame.gd"
-## Telefon: push through the dancing crowd to the phone on the table and press E before the
-## 3rd ring ends. Dancers shove you back. The 3rd ring waits for you (cannot be lost).
+## Telefon: push through the swaying chibi bar silhouettes while bar music muffles;
+## answering the phone silences the bar into a single warm spotlight.
 
 const CROWD_PATH := "res://assets/memories/call/crowd.png"
 const CROWD_FRAME := Vector2(256, 384)
 const RING_EVERY := 4.5
 const SHOVE := 520.0
 const TOUCH := 75.0
+const CROWD_LINES := ["Nereye gidiyorsun?!", "Bir kadeh daha!", "Telefonu boş ver!"]
 
 var phone_pos := Vector2(690, 30)
-## Dancers (AnimatedSprite2D, relative positions).
 var crowd: Array[AnimatedSprite2D] = []
 var rings := 1
 
@@ -17,6 +17,7 @@ var _base: Array[Vector2] = []
 var _t := 0.0
 var _ring_t := 0.0
 var _shove_cd := 0.0
+var _msg_i := 0
 
 
 func _setup() -> void:
@@ -26,12 +27,13 @@ func _setup() -> void:
 	var xs := [-380.0, -170.0, 40.0, 250.0, 450.0]
 	for i in xs.size():
 		var pos := Vector2(xs[i], 20.0 + (i % 3) * 50.0)
-		var d := make_sprite(CROWD_PATH, CROWD_FRAME, pos, 0.5, randf_range(4.0, 7.0))
-		d.modulate = Color(0.55, 0.35, 0.65, 0.9)
+		var d := make_sprite(CROWD_PATH, CROWD_FRAME, pos, 0.5, randf_range(4.0, 6.5))
+		d.modulate = Color(0.88, 0.82, 0.94, 0.92)
 		d.flip_h = i % 2 == 0
 		crowd.append(d)
 		_base.append(pos)
-	make_glow(phone_pos + Vector2(0, -20), Color(1, 0.8, 0.45, 0.7), 0.5)
+	make_glow(phone_pos + Vector2(0, -20), Color(1, 0.8, 0.45, 0.7), 0.55)
+	Audio.set_music_muffled(true, 0.6)
 	Audio.play_sfx("phone_vibrate")
 	Audio.play_sfx("crowd_laugh", -6.0)
 	_update_hint()
@@ -53,23 +55,27 @@ func _tick(delta: float) -> void:
 		d.position = _base[i] + Vector2(sin(_t * 1.4 + i * 1.7) * 70.0, sin(_t * 0.9 + i) * 55.0)
 		d.position.y = clampf(d.position.y, 0.0, 140.0)
 		if _shove_cd <= 0.0 and absf(d.position.x - me.x) < TOUCH and absf(d.position.y - me.y) < 45.0:
-			_shove_cd = 0.6
+			_shove_cd = 0.65
 			if player.has_method("knockback"):
 				player.knockback(Vector2(-SHOVE, randf_range(-120, 120)))
-			pop_text("İt!", me + Vector2(0, -230), Color(1, 0.6, 0.8))
+			SpeechBubble.say(d, Vector2(0, -195), CROWD_LINES[_msg_i % CROWD_LINES.size()],
+				SpeechBubble.Style.SPIRIT, 2.0)
+			_msg_i += 1
 
 
 func _on_interact() -> void:
-	if near(phone_pos, 120.0):
+	if near(phone_pos, 125.0):
 		Audio.play_sfx("ui_select")
-		set_hint("Telefonu açtın.")
+		Audio.set_music_muffled(false, 0.2)
+		Audio.stop_music(0.45)
+		set_hint("Telefonu açtın...")
 		await get_tree().create_timer(0.6).timeout
 		finish()
 	else:
-		pop_text("Telefona ulaş!", player_local() + Vector2(0, -260))
+		SpeechBubble.say(player, Vector2(0, -210), "Masadaki telefona yetişmeliyim!", SpeechBubble.Style.SPIRIT, 2.0)
 
 
 func _update_hint() -> void:
 	bar.visible = true
 	bar.value = float(rings) / 3.0
-	set_hint("Kalabalığı yar, telefona ulaş ve [E]   Çalıyor %d/3" % rings)
+	set_hint("Kalabalığı yar, telefona ulaş ve [E] ile aç   (Çalıyor %d/3)" % rings)

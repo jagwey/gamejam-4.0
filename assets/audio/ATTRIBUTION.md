@@ -74,3 +74,10 @@ Google Flow Music parçaları devreye alınmadan önce hazırlanan %100 CC0 yede
 | `assets/_raw/music_cc0/letter.ogg` | Piano for Documentaries | Fabio_Martinez | CC0 1.0 | https://freesound.org/people/Fabio_Martinez/sounds/731621 |
 | `assets/_raw/music_cc0/title.ogg` | Melancholic piano music.mp3 | ZHRØ | CC0 1.0 | https://freesound.org/people/ZHR%C3%98/sounds/623426 |
 | `assets/_raw/music_cc0/void.ogg` | dark-ambient-layered-atmosphere.wav | ilmari_freesound | CC0 1.0 | https://freesound.org/people/ilmari_freesound/sounds/634708 |
+
+## 4. Tipografi (SIL Open Font License 1.1)
+
+Oyun arayüzü, diyaloglar ve jenerikte kullanılan değişken TrueType fontlar **SIL Open Font License (OFL) 1.1** ile lisanslıdır:
+
+- **Lora** (`assets/fonts/Lora-Regular.ttf`, `assets/fonts/Lora-Italic.ttf`): Cyreal (Google Fonts, SIL OFL 1.1).
+- **Nunito** (`assets/fonts/Nunito-Regular.ttf`): Vernon Adams, Jacques Le Bailly (Google Fonts, SIL OFL 1.1).

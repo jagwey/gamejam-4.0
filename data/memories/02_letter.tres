@@ -1,23 +1,23 @@
 [gd_resource type="Resource" script_class="MemoryData" load_steps=5 format=3]
 
 [ext_resource type="Script" path="res://scripts/memory/memory_data.gd" id="1_script"]
-[ext_resource type="Texture2D" path="res://assets/memories/letter/scene.png" id="2_scene"]
+[ext_resource type="Texture2D" path="res://assets/memories/letter/bg.png" id="2_scene"]
 [ext_resource type="Texture2D" path="res://assets/memories/letter/redeemed.png" id="3_redeemed"]
 [ext_resource type="Texture2D" path="res://assets/memories/letter/failed.png" id="4_failed"]
 
 [resource]
 script = ExtResource("1_script")
 id = &"letter"
-age_label = "16-17 yaş"
-intro_lines = PackedStringArray("[Kız] Bunu... sana yazdım. Sonra okursun belki.", "[Genç] Ne bu? Ciddi misin?", "Kâğıt ikiye, sonra dörde ayrılıyor. Sınıfta kahkahalar yükseliyor.")
-regret_lines = PackedStringArray("Aaa... bu lisede benden hoşlanan kız. Onun bana yazdığı mektubu yırtmıştım. O günden sonra girdiği depresyondan çıkamadı.")
+age_label = "On Yedi Yaş"
+intro_lines = PackedStringArray("[Kız] Bunu... teneffüste okuyabilirsin diye yazdım.", "[Genç] Ne bu şimdi? Ciddi misin sen?", "[] Kâğıt ikiye, sonra dörde yırtılıyor. Sınıfta kahkahalar yükselirken onun başı öne düşüyor.")
+regret_lines = PackedStringArray("Onu sınıftakilerin gözünde küçültmek, kendi korkaklığımı saklamanın yoluydu.", "O günden sonra bir daha kimseye öyle bakmadı. Karanlıktan hiç çıkamadı.")
 action_prompt = "Mektubu birleştir"
-choice_seconds = 6.0
-redeem_shout = "HAYIRRR BU KEZ BUNA İZİN VERMEM!"
-redeem_lines = PackedStringArray("Parçalar yeniden birleşti. Mektuptan sarı bir hüzme süzüldü.")
+choice_seconds = 8.0
+redeem_shout = "Hayır... bu kez susup gülmeyeceğim."
+redeem_lines = PackedStringArray("[EFEKT] mektup", "Yırtık parçalar yeniden birleştiğinde satırların arasında sıcak bir ışık belirdi.", "Kalbinin yükü hafiflerken göğsünde soluk altın bir hüzme uyandı.")
 redeem_flash = false
 ghosts_on_redeem = 2
-fail_lines = PackedStringArray("Mektubun parçaları yere döküldü. Kız sınıftan koşarak çıktı.")
+fail_lines = PackedStringArray("Kâğıt parçaları yere savruldu. Kız kapıyı hızla çekip sınıftan çıktı.", "Geriye yalnızca duvarlarda yankılanan soğuk kahkahalar kaldı.")
 scene_texture = ExtResource("2_scene")
 redeemed_texture = ExtResource("3_redeemed")
 failed_texture = ExtResource("4_failed")

@@ -1,6 +1,6 @@
 extends "res://scripts/minigames/minigame.gd"
-## Mektup: 6 torn pieces are blown around the classroom by the wind. Some flee when you
-## get close (slower than you). Touch a piece to collect it; when all 6 are in, they merge.
+## Mektup: collect the 6 wind-blown pieces across the classroom.
+## Each collected piece reveals a genuine line from the girl's letter before they unite.
 
 const PIECES_PATH := "res://assets/memories/letter/pieces.png"
 const PIECE_FRAME := Vector2(128, 128)
@@ -10,7 +10,15 @@ const FLEE_RADIUS := 220.0
 const FLEE_SPEED := 150.0
 const AREA := Rect2(-820, -40, 1640, 190)
 
-## Remaining pieces (AnimatedSprite2D, positions relative to the memory).
+const LETTER_FRAGMENTS := [
+	"\"Sana bunu yüzüne bakarak söyleyemedim...\"",
+	"\"Pencere kenarında sessizce oturduğunda...\"",
+	"\"Herkes gülerken sen hep uzağa bakıyorsun.\"",
+	"\"Yalnız olmadığını bil istedim.\"",
+	"\"Eğer istersen okul çıkışı...\"",
+	"\"...seninle biraz yürümek isterim.\"",
+]
+
 var pieces: Array[AnimatedSprite2D] = []
 var collected := 0
 
@@ -43,7 +51,7 @@ func _tick(delta: float) -> void:
 		var wind := Vector2(sin(_t * 0.7 + i) * 60.0, cos(_t * 1.1 + i * 2.0) * 25.0)
 		var away := p.position - me
 		var d := away.length()
-		if d < FLEE_RADIUS and i % 2 == 0:  # every other piece is skittish
+		if d < FLEE_RADIUS and i % 2 == 0:
 			wind += away / maxf(d, 1.0) * FLEE_SPEED
 		p.position += wind * delta
 		p.position.x = clampf(p.position.x, AREA.position.x, AREA.end.x)
@@ -57,9 +65,11 @@ func _collect(i: int) -> void:
 	var p := pieces[i]
 	pieces.remove_at(i)
 	collected += 1
-	Audio.play_sfx("paper_flutter", -4.0, 1.2)
+	Audio.play_sfx("paper_flutter", -4.0, 1.15)
+	if collected - 1 < LETTER_FRAGMENTS.size():
+		sub_note(LETTER_FRAGMENTS[collected - 1], 2.5)
 	var tw := p.create_tween().set_parallel(true)
-	tw.tween_property(p, "position", Vector2(0, -260), 0.5)
+	tw.tween_property(p, "position", Vector2(0, -250), 0.5)
 	tw.tween_property(p, "rotation", 0.0, 0.5)
 	tw.tween_property(p, "scale", p.scale * 0.6, 0.5)
 	_update_hint()
@@ -69,13 +79,13 @@ func _collect(i: int) -> void:
 
 func _update_hint() -> void:
 	bar.value = float(collected) / COUNT
-	set_hint("Uçuşan parçaları topla  %d / %d" % [collected, COUNT])
+	set_hint("Savrulan mektup parçalarını topla  (%d / %d)" % [collected, COUNT])
 
 
 func _merge() -> void:
-	set_hint("Parçalar birleşiyor...")
-	await get_tree().create_timer(0.7).timeout
-	var letter := make_sprite("res://assets/memories/letter/letter.png", Vector2(256, 192), Vector2(0, -200), 0.55, 1.0)
+	set_hint("Satırlar yeniden birleşiyor...")
+	await get_tree().create_timer(0.8).timeout
+	var letter := make_sprite("res://assets/memories/letter/letter.png", Vector2(256, 192), Vector2(0, -200), 0.58, 1.0)
 	letter.offset = Vector2.ZERO
 	letter.modulate.a = 0.0
 	letter.create_tween().tween_property(letter, "modulate:a", 1.0, 0.6)

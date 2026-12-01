@@ -1,20 +1,20 @@
 [gd_resource type="Resource" script_class="MemoryData" load_steps=5 format=3]
 
 [ext_resource type="Script" path="res://scripts/memory/memory_data.gd" id="1_script"]
-[ext_resource type="Texture2D" path="res://assets/memories/crash/scene.png" id="2_scene"]
+[ext_resource type="Texture2D" path="res://assets/memories/crash/bg.png" id="2_scene"]
 [ext_resource type="Texture2D" path="res://assets/memories/crash/redeemed.png" id="3_redeemed"]
 [ext_resource type="Texture2D" path="res://assets/memories/crash/failed.png" id="4_failed"]
 
 [resource]
 script = ExtResource("1_script")
 id = &"crash"
-age_label = "37 yaş"
-intro_lines = PackedStringArray("Cam kırıkları. Duman. Uzaktan bir korna sesi yaklaşıyor.", "Eşin koltukta, kemeri takılı... gözleri kapalı.")
-regret_lines = PackedStringArray("Keşke içmeseydim... Keşke hız yapmasaydım...")
+age_label = "Otuz Yedi Yaş"
+intro_lines = PackedStringArray("Yağmur. Kırık camlar. Kaportadan yükselen gri dumanın içinden bir korna yankılanıyor.", "Yan koltukta eşin sıkışmış, gözleri kapalı... Sen ise sadece kendi canını kurtarmak için yola atlamıştın.")
+regret_lines = PackedStringArray("Keşke o kadar içmeseydim... Keşke direksiyon başında kendimi kaybetmeseydim.")
 action_prompt = "Eşini kurtar"
-choice_seconds = 6.0
-redeem_shout = "HAYIRRR BU KEZ BUNA İZİN VERMEM!"
-redeem_lines = PackedStringArray("Arabaya geri dönüp eşini dışarı çıkarıyorsun.", "Eşin seni görmüyor... ama gelip yanında duruyor.", "[Eşin] Bazen sadece kendini değil, başkalarını da kurtarmak gerekir.")
+choice_seconds = 8.0
+redeem_shout = "Hayır! Bu kez kaçmıyorum!"
+redeem_lines = PackedStringArray("Onu yol kenarındaki ağacın altına bırakıyorsun. Farların gürültüsü uzakta kayboluyor.", "Seni göremiyor... ama başını kaldırıp boşluğun içinde tam yanında durduğunu hissediyor.", "[Eşin] Bazen sadece kendini değil... başkalarını da kurtarmak gerekir.")
 redeem_flash = false
 ghosts_on_redeem = 3
 fail_lines = PackedStringArray("[EKRAN] BENCİLSİN")

@@ -1,10 +1,14 @@
 extends "res://scripts/minigames/minigame.gd"
-## Kedi: three spots glow (bin, shelf, steps); the milk bowl is hidden in one of them.
-## Search with E, carry the bowl to the cat, E again. The cat follows weakly while you carry.
+## Kedi: find the milk bowl across three warm spots, carry it to the kitten
+## while it weakly follows, and pour gently with cozy sunset bloom.
 
 const BOWL_PATH := "res://assets/memories/cat/bowl.png"
+const MISS_NOTES := [
+	"Yalnızca eski gazeteler...",
+	"Burada kırık bir saksı var.",
+	"Boş bir konserve kutusu...",
+]
 
-## Search spots (relative to the memory) and which one hides the bowl.
 var spots: Array[Vector2] = [Vector2(-430, 10), Vector2(80, 130), Vector2(760, 30)]
 var bowl_index := 0
 var searched: Array[bool] = [false, false, false]
@@ -23,15 +27,15 @@ func _setup() -> void:
 		cat_pos = _cat.position
 	for p in spots:
 		_glows.append(make_glow(p + Vector2(0, -40), Color(1, 0.85, 0.5, 0.55), 0.6))
-	set_hint("Süt kâsesini bul: parlayan yerlere yaklaş, [E] ile ara")
+	set_hint("Süt kâsesini bul: parlayan yerlere yaklaş ve [E] ile ara")
 
 
 func _tick(_delta: float) -> void:
 	if has_bowl:
 		_bowl.position = player_local() + Vector2(0, -210)
-		if _cat:  # the cat drags itself after you
+		if _cat:
 			var target_x := clampf(player_local().x + 140.0, -200.0, 760.0)
-			_cat.position.x = move_toward(_cat.position.x, target_x, 40.0 * _delta)
+			_cat.position.x = move_toward(_cat.position.x, target_x, 42.0 * _delta)
 			cat_pos = _cat.position
 
 
@@ -40,13 +44,13 @@ func _on_interact() -> void:
 		if near(cat_pos, 150.0):
 			_deliver()
 		else:
-			pop_text("Kediye götür...", player_local() + Vector2(0, -260))
+			SpeechBubble.say(player, Vector2(0, -210), "Kediye götürmeliyim...", SpeechBubble.Style.SPIRIT, 2.0)
 		return
 	for i in spots.size():
 		if near(spots[i], 130.0) and not searched[i]:
 			_search(i)
 			return
-	pop_text("Burada bir şey yok.", player_local() + Vector2(0, -260))
+	SpeechBubble.say(player, Vector2(0, -210), "Parlayan noktaların yanına bakayım.", SpeechBubble.Style.SPIRIT, 1.8)
 
 
 func _search(i: int) -> void:
@@ -54,7 +58,7 @@ func _search(i: int) -> void:
 	_glows[i].queue_free()
 	Audio.play_sfx("paper_flutter", -6.0)
 	if i != bowl_index:
-		pop_text("Burada yok...", spots[i] + Vector2(0, -120))
+		SpeechBubble.say(player, Vector2(0, -210), MISS_NOTES[i % MISS_NOTES.size()], SpeechBubble.Style.SPIRIT, 2.2)
 		return
 	has_bowl = true
 	_bowl = Sprite2D.new()
@@ -66,14 +70,19 @@ func _search(i: int) -> void:
 	for g in _glows:
 		if is_instance_valid(g):
 			g.queue_free()
-	make_glow(cat_pos + Vector2(0, -40), Color(1, 0.8, 0.4, 0.6), 0.7)
-	set_hint("Kâseyi buldun! Kediye götür ve [E]")
+	make_glow(cat_pos + Vector2(0, -40), Color(1, 0.82, 0.42, 0.65), 0.75)
+	SpeechBubble.say(player, Vector2(0, -210), "İşte burada... hâlâ biraz süt kalmış.", SpeechBubble.Style.SPIRIT, 2.5)
+	set_hint("Kâseyi kediye götür ve [E] ile önüne bırak")
 
 
 func _deliver() -> void:
 	has_bowl = false
 	_bowl.position = cat_pos + Vector2(-50, -10)
 	Audio.play_sfx("lap_milk")
-	pop_text("Mırr...", cat_pos + Vector2(0, -140), Color(1, 0.9, 0.6))
-	await get_tree().create_timer(1.0).timeout
+	if _cat:
+		SpeechBubble.say(_cat, Vector2(0, -110), "Mırr...", SpeechBubble.Style.WARM, 2.6)
+	var atm := get_node_or_null("/root/Atmosphere")
+	if atm:
+		atm.set_mood(Color(1.12, 0.98, 0.82, 1.0), 0.34, 1.0)
+	await get_tree().create_timer(1.2).timeout
 	finish()

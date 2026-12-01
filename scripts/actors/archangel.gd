@@ -1,6 +1,5 @@
 extends Node2D
-## Archangel (Baş Melek). Breathing idle strip + pulsing glow; when the player reaches the
-## trigger it beats its wings (tween + feathers + sfx) and speaks its lines once.
+## Archangel (Baş Melek). Breathing idle strip + pulsing glow + interactive philosophical Q&A.
 
 signal talked
 
@@ -13,13 +12,12 @@ const FEATHER_TEX := preload("res://assets/fx/breeze_particle.png")
 
 @export var speaker := "Baş Melek"
 @export var lines: PackedStringArray = PackedStringArray([
-	"Korkma. Artık acı yok, ağırlık yok.",
-	"Bedenini geride bıraktın. Şimdi geriye sadece yaptıkların kaldı.",
-	"Önünde uzun bir yol var. Yol boyunca hayatından anlar göreceksin.",
-	"Bazıları seni utandıracak. Bazıları canını yakacak.",
-	"Dümdüz ilerle. Bu yolculukta günahlarınla ve kötü ruhlarla karşılaşacaksın.",
-	"Onlara dokunma. Geçmişi değiştirmeye kalkma. Sadece yürü.",
-	"Esinti sana yolu gösterecek. Yolun sonunda seni ne beklediğini... yaptıkların belirleyecek.",
+	"Korkma. Artık bedeninin ağırlığı yok, acı da geride kaldı.",
+	"Yalnızca yaptıkların ve yapmadıkların seninle yürümeye devam ediyor.",
+	"Önünde uzun bir koridor var. Kapıların ardında hayatının kırılma anlarını göreceksin.",
+	"Bazıları göğsünü sıkıştıracak. Bazılarından başını çevirmek isteyeceksin.",
+	"Dümdüz ilerle. Kendi geçmişine dokunma; gölge ruhlar seni durdurmaya çalışacaktır.",
+	"Esinti sana yolu gösterecek. Sonunda seni yukarı mı, aşağı mı taşıyacağını seçimlerin belirleyecek.",
 ])
 
 var _done := false
@@ -73,8 +71,6 @@ func _process(delta: float) -> void:
 	glow.modulate.a = 0.4 + sin(_t * 1.3) * 0.12
 
 
-
-## Wing beat: horizontal stretch/squash twice, glow burst, feathers, sound.
 func flap() -> void:
 	_flapping = true
 	Audio.play_sfx("wing_flap")
@@ -97,12 +93,40 @@ func _on_body_entered(body: Node2D) -> void:
 		return
 	_done = true
 	body.lock()
+	get_tree().call_group("camera_focus", "set_camera_zoom", Vector2(1.07, 1.07), 0.8)
 	Audio.play_music("angel")
 	Audio.play_sfx("choir_rise", -4.0)
 	flap()
 	await Dialog.play(lines.slice(0, 4), speaker)
 	flap()
 	await Dialog.play(lines.slice(4), speaker)
+
+	# Interactive philosophical Q&A before entering the Memory Corridor
+	var questions := [
+		["Burası neresi?", PackedStringArray([
+			"Nefes ile hesabın arasındaki eşik. Zaman burada çizgi değil, bir koridordur.",
+			"Yürüdükçe kendi gölgene değil, başkalarının hayatında bıraktığın izlere rastlarsın.",
+		])],
+		["Neden kendi adımı hatırlamıyorum?", PackedStringArray([
+			"İsimler geride kalanların birbirini çağırmak için kullandığı taşlardır.",
+			"Burada seni adın değil; kurtardıkların ya da sırtını döndüklerin tanımlar.",
+		])],
+	]
+	while not questions.is_empty():
+		var opts: Array = []
+		for q in questions:
+			opts.append(q[0])
+		opts.append("Hazırım, ilerleyeceğim.")
+		var pick: int = await Dialog.ask_choice("Gitmeden önce sormak istediğin bir şey var mı?", opts, speaker)
+		if pick < 0 or pick >= questions.size():
+			break
+		var answer: PackedStringArray = questions[pick][1]
+		questions.remove_at(pick)
+		flap()
+		await Dialog.play(answer, speaker)
+
+	await Dialog.play(PackedStringArray(["Öyleyse yürü. Esinti arkanda olsun."]), speaker)
+	get_tree().call_group("camera_focus", "set_camera_zoom", Vector2.ONE, 0.8)
 	Audio.play_music("void")
 	body.unlock()
 	talked.emit()

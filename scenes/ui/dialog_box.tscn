@@ -1,55 +1,7 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene load_steps=2 format=3]
 
 [ext_resource type="Script" path="res://scripts/ui/dialog_box.gd" id="1_script"]
-[ext_resource type="Texture2D" path="res://assets/ui/dialog_box.png" id="2_box"]
 
 [node name="Dialog" type="CanvasLayer"]
 layer = 10
 script = ExtResource("1_script")
-
-[node name="Box" type="Control" parent="."]
-anchor_left = 0.5
-anchor_top = 1.0
-anchor_right = 0.5
-anchor_bottom = 1.0
-offset_left = -700.0
-offset_top = -310.0
-offset_right = 700.0
-offset_bottom = -60.0
-mouse_filter = 2
-
-[node name="Bg" type="NinePatchRect" parent="Box"]
-anchor_right = 1.0
-anchor_bottom = 1.0
-mouse_filter = 2
-texture = ExtResource("2_box")
-patch_margin_left = 24
-patch_margin_top = 24
-patch_margin_right = 24
-patch_margin_bottom = 24
-
-[node name="Speaker" type="Label" parent="Box"]
-offset_left = 48.0
-offset_top = 22.0
-offset_right = 1352.0
-offset_bottom = 66.0
-theme_override_colors/font_color = Color(1, 0.84, 0.45, 1)
-theme_override_font_sizes/font_size = 28
-
-[node name="Text" type="Label" parent="Box"]
-offset_left = 48.0
-offset_top = 70.0
-offset_right = 1352.0
-offset_bottom = 200.0
-theme_override_font_sizes/font_size = 32
-autowrap_mode = 3
-
-[node name="Hint" type="Label" parent="Box"]
-offset_left = 1000.0
-offset_top = 200.0
-offset_right = 1370.0
-offset_bottom = 236.0
-theme_override_colors/font_color = Color(1, 1, 1, 0.5)
-theme_override_font_sizes/font_size = 20
-text = "[Space] devam"
-horizontal_alignment = 2
