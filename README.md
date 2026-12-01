@@ -13,7 +13,7 @@ GODOT=C:/Users/Osman/tools/godot472/Godot_v4.7.2-stable_win64_console.exe
 python tools/generate_placeholders.py                    # eksik placeholder PNG'leri üretir
 ```
 
-Kontroller: **WASD / oklar** hareket (W/S dar derinlik şeridi) · **Sol tık** vuruş (hayaletler) · **Space** diyaloğu ilerlet · **E** anıyı kurtar (son pişmanlık satırında "[E] Kurtar" belirince de olur) · seçim anında **Space** = Geç (anıyı kaçır; ilk 1 sn yok sayılır, gri görünür) · süre biterse = kaçırıldı · finalde **R** yeniden başla.
+Kontroller: **WASD / oklar** hareket · **Sol tık / F** esinti dalgası (hayaletler) · **E** etkileşim / kapı aç / anıyı kurtar / mini oyun eylemi · **Space** diyalog/sahne ilerlet, seçimde Geç (ilk 1,2 sn kilitli) · **ESC** duraklatma ve ayarlar · jenerikte **Space** geç · finalde **R** yeniden başla / **M** ana menü.
 
 Hikâyenin kaynağı: [docs/STORY.md](docs/STORY.md) (GDD ile çelişirse STORY geçerli).
 
@@ -37,7 +37,7 @@ scripts/
 tools/     generate_placeholders.py, smoke_test.gd
 ```
 
-Akış: göz açılır → esinti belirir ve sağa akar → Baş Melek (x=1600) → Anı 1 kedi (3200) → Anı 2 mektup (5200) → Anı 3 cevapsız arama (7200) → Anı 4 kaza (9200) → final (11000): sarı > siyah = Cennet, siyah > sarı = Cehennem, eşit = Boşluk; sonra "[R] Yeniden başla". Anı yerleri `main.tscn` içindeki `Memories/*` düğümlerinin X konumu.
+Akış (v2): canlı başlık ekranı (`scenes/title.tscn`) → 4 dizelik edebi prolog (`scripts/world/prologue.gd`) → göz açılır (`IntroEyes`) → Yankı 1 (`photo`) → Baş Melek (x=1900, felsefi soru-cevap) → 14.800 px Anılar Koridoru (4 oynanabilir anı kapısı/odası: kedi 3800, mektup 7000, cevapsız arama 10200, kaza 12800 — her odada 3 keşif noktası + ortam konuşma baloncukları; toplam 5 etkileşimli koridor yankısı) → Ayna Gölü (`MirrorPool`, x=14050) → final (14800). Kurtarılan anı oynanabilir mini oyuna geçer (`scripts/minigames/`: kâseyi bul ve taşı · 6 mektup parçası topla · kalabalığı yarıp 3. çalıştan önce telefonu aç · E spam ile kapıyı zorla, eşini yola taşı); kaybedilemez. Final: sarı > siyah = Cennet, siyah > sarı = Cehennem, eşit = Hiçlik → 10 sn `"Onun bir adı yoktu."` siyah ayna epilogu → gerçek ekip jeneriği (OSMAN, FATİH, AYDIN, ARDA, EDA) → `[R]` yeniden başla / `[M]` ana menü. Ses: `Audio` autoload, Music/SFX/Ambience bus, low-pass filtre ve kalıcı ayarlar.
 
 ### Yeni anı / metin değiştirme
 `data/memories/*.tres` dosyasını editörde aç: `intro_lines`, `regret_lines`, `action_prompt`, `redeem_shout`, `redeem_lines`, `fail_lines`, `choice_seconds`, `redeem_flash`, `ghosts_on_redeem`, üç görsel. Kod değişmez.
@@ -45,7 +45,7 @@ Satır etiketleri: `[Konuşan] metin` (konuşan adı; `[] ` = adsız) · `[EKRAN
 
 ### Kancalar
 - **Düşmanlar:** `scripts/actors/player.gd` → `_apply_hits()`. `enemy_hurtbox` katmanında (layer 4, değer 8) olup `take_hit(damage, from)` metodu olan her Area2D/Body vurulur. Hayalet (`scripts/actors/ghost.gd`) bunu kullanır: 2 vuruşta dağılır; dokunursa geri itme + kısa karanlık titreme. `STEALS_WISP_ON_TOUCH := false` → `true` yapılırsa dokunuş son sarı hüzmeyi çalar.
-- **Hayalet doğurma:** her kurtarıştan sonra `ghosts_on_redeem` kadar (anı 4: 3), aynı anda en fazla 5 (`scripts/world/ghost_spawner.gd`). Diyalog/final sırasında doğmaz; final başında temizlenir.
+- **Hayalet doğurma:** her kurtarıştan sonra `ghosts_on_redeem` kadar (anı 4: 3), aynı anda en fazla 4 (`scripts/world/ghost_spawner.gd`). Diyalog/final sırasında doğmaz; final başında temizlenir.
 - **Final:** `scripts/world/ending.gd` → `play()`; sadece `GameState.get_ending()` (sayılar) belirler. Test için `play(&"heaven" | &"hell" | &"void")`.
 - **Ekran flaşı / yazı:** `call_group("screen_flash", "flash", Color.WHITE)` · `call_group("screen_flash", "dark_flicker")` · `get_first_node_in_group("screen_text").show_big_text("...")`.
 
@@ -79,7 +79,6 @@ Pivot: karakterler **ayak ortası** zemine oturur (sprite merkezinin altında); 
 | `assets/memories/crash/scene.png` | 640×400 | Anı 4 (37 yaş, kaza) – ilk hâl |
 | `assets/memories/crash/redeemed.png` | 640×400 | Anı 4 – kurtarıldı |
 | `assets/memories/crash/failed.png` | 640×400 | Anı 4 – kaçırıldı |
-| `assets/ui/dialog_box.png` | 96×96 | Diyalog kutusu, **9-patch** (kenar payı 24 px her yönde) |
 | `assets/ui/timer_ring_bg.png` | 192×192 | "An kaçıyor" halkası arka planı |
 | `assets/ui/timer_ring_fill.png` | 192×192 | Halkanın dolan kısmı (beyaz çiz, kod renklendirir) |
 | `assets/ui/key_e.png` | 64×64 | E tuşu ikonu |
@@ -89,5 +88,21 @@ Pivot: karakterler **ayak ortası** zemine oturur (sprite merkezinin altında); 
 | `assets/player/wings.png` | 240×150 | Cennet finali kanatları (oyuncunun arkasında, merkez sırt hizası) |
 | `assets/fx/paper_piece.png` | 24×18 | Mektup parçası (anı 2 birleştirme efekti) |
 | `assets/fx/rope.png` | 64×24 | Cehennem finali ip dokusu, **yatayda kesintisiz tekrar** (Line2D tile) |
+
+v2 ek dosyalar (strip'lerde kare sayısı genişlik/kare boyundan hesaplanır):
+
+| Dosya | Ne |
+|---|---|
+| `assets/player/hero_idle.png`, `hero_walk.png` | Oyuncu durma ve yürüme animasyon strip'leri (kare 256×384) |
+| `assets/player/hero_attack.png` | Esinti Dalgası ışık dalgası animasyon strip'i (kare 384×384) |
+| `assets/player/wings_open.png` | Cennet finali kanat açılma strip'i (kare 768×512) |
+| `assets/npc/archangel_idle.png`, `archangel_portrait.png` | Baş Melek nefes strip'i (kare 512×768) ve şeffaf diyalog büst portresi |
+| `assets/portraits/*.png` | Diyalog kutusu şeffaf chibi portreleri (`hero`, `child`, `cat`, `girl`, `teen`, `young`, `wife`) |
+| `assets/fonts/*.ttf` | SIL OFL 1.1 Türkçe tam destekli değişken fontlar (`Lora-Regular`, `Lora-Italic`, `Nunito-Regular`) |
+| `assets/shaders/*.gdshader` | Atmosfer ve efekt shader'ları (`vignette_grain`, `pulse_ring`, `water_reflect`) |
+| `assets/env/void_far.png`, `void_fragments.png` | Uzak boşluk katmanı · yol kenarı anı parçaları (kare 256×256) |
+| `assets/env/door_<anı>.png`, `echo_<nesne>.png` | Sembolik anı kapıları · koridor yankısı nesneleri |
+| `assets/memories/<anı>/bg.png` | Anı odası arka planı 1920×1080 |
+| `assets/memories/cat/bowl.png` · `letter/pieces.png` (kare 128×128), `letter.png` · `call/crowd.png` (kare 256×384), `phone.png` · `crash/car_crashed.png`, `truck_lights.png`, `wife_trapped.png` | Mini oyun nesneleri |
 
 Not: `assets/_probe/` görsel üretim testine ait, oyun kullanmıyor.
