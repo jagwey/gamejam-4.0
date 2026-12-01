@@ -1,0 +1,30 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://scripts/actors/archangel.gd" id="1_script"]
+[ext_resource type="Texture2D" path="res://assets/fx/glow_soft.png" id="3_glow"]
+
+[sub_resource type="CanvasItemMaterial" id="Mat_add"]
+blend_mode = 1
+
+[sub_resource type="RectangleShape2D" id="Shape_trigger"]
+size = Vector2(160, 800)
+
+[node name="Archangel" type="Node2D"]
+script = ExtResource("1_script")
+
+[node name="Glow" type="Sprite2D" parent="."]
+modulate = Color(1, 0.85, 0.5, 0.45)
+material = SubResource("Mat_add")
+position = Vector2(0, -170)
+scale = Vector2(2.2, 2.6)
+texture = ExtResource("3_glow")
+
+[node name="Sprite" type="AnimatedSprite2D" parent="."]
+
+[node name="Trigger" type="Area2D" parent="."]
+position = Vector2(-220, 0)
+collision_layer = 2
+monitorable = false
+
+[node name="Shape" type="CollisionShape2D" parent="Trigger"]
+shape = SubResource("Shape_trigger")

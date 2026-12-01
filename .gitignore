@@ -1,0 +1,8 @@
+# Godot 4
+.godot/
+/android/
+*.tmp
+__pycache__/
+/build/
+/assets/_raw/
+/assets/_probe/

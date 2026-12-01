@@ -1,0 +1,149 @@
+[gd_scene load_steps=24 format=3]
+
+[ext_resource type="Script" path="res://scripts/world/main.gd" id="1_main"]
+[ext_resource type="Script" path="res://scripts/world/infinite_strip.gd" id="2_strip"]
+[ext_resource type="Texture2D" path="res://assets/env/specks_far.png" id="3_far"]
+[ext_resource type="Texture2D" path="res://assets/env/specks_mid.png" id="4_mid"]
+[ext_resource type="Texture2D" path="res://assets/env/floor_dust.png" id="5_floor"]
+[ext_resource type="PackedScene" path="res://scenes/actors/player.tscn" id="6_player"]
+[ext_resource type="PackedScene" path="res://scenes/actors/archangel.tscn" id="7_angel"]
+[ext_resource type="PackedScene" path="res://scenes/actors/breeze.tscn" id="8_breeze"]
+[ext_resource type="PackedScene" path="res://scenes/memory/memory.tscn" id="9_memory"]
+[ext_resource type="Resource" path="res://data/memories/01_cat.tres" id="10_m1"]
+[ext_resource type="Resource" path="res://data/memories/02_letter.tres" id="11_m2"]
+[ext_resource type="Resource" path="res://data/memories/03_call.tres" id="12_m3"]
+[ext_resource type="Resource" path="res://data/memories/04_crash.tres" id="13_m4"]
+[ext_resource type="Script" path="res://scripts/actors/wisp_trail.gd" id="14_trail"]
+[ext_resource type="PackedScene" path="res://scenes/ui/moment_timer.tscn" id="15_timer"]
+[ext_resource type="PackedScene" path="res://scenes/ui/intro_eyes.tscn" id="16_intro"]
+[ext_resource type="Script" path="res://scripts/world/ghost_spawner.gd" id="17_spawner"]
+[ext_resource type="Script" path="res://scripts/world/ending.gd" id="18_ending"]
+[ext_resource type="Script" path="res://scripts/world/path_dressing.gd" id="19_dress"]
+[ext_resource type="Texture2D" path="res://assets/env/void_far.png" id="20_voidfar"]
+
+[sub_resource type="RectangleShape2D" id="Shape_end"]
+size = Vector2(160, 800)
+
+[node name="Main" type="Node2D"]
+script = ExtResource("1_main")
+
+[node name="Background" type="Node2D" parent="."]
+z_index = -10
+
+[node name="VoidFar" type="Node2D" parent="Background"]
+modulate = Color(1, 1, 1, 0.55)
+script = ExtResource("2_strip")
+texture = ExtResource("20_voidfar")
+parallax = 0.05
+follow_camera_y = true
+
+[node name="SpecksFar" type="Node2D" parent="Background"]
+modulate = Color(1, 1, 1, 0.6)
+script = ExtResource("2_strip")
+texture = ExtResource("3_far")
+parallax = 0.15
+follow_camera_y = true
+
+[node name="SpecksMid" type="Node2D" parent="Background"]
+script = ExtResource("2_strip")
+texture = ExtResource("4_mid")
+parallax = 0.45
+follow_camera_y = true
+
+[node name="FloorDust" type="Node2D" parent="Background"]
+script = ExtResource("2_strip")
+texture = ExtResource("5_floor")
+top_y = -60.0
+
+[node name="PathDressing" type="Node2D" parent="."]
+script = ExtResource("19_dress")
+
+[node name="Memories" type="Node2D" parent="."]
+z_index = -5
+
+[node name="Memory1_Cat" parent="Memories" instance=ExtResource("9_memory")]
+position = Vector2(9000, 0)
+data = ExtResource("10_m1")
+
+[node name="Memory2_Letter" parent="Memories" instance=ExtResource("9_memory")]
+position = Vector2(16000, 0)
+data = ExtResource("11_m2")
+
+[node name="Memory3_Call" parent="Memories" instance=ExtResource("9_memory")]
+position = Vector2(23000, 0)
+data = ExtResource("12_m3")
+
+[node name="Memory4_Crash" parent="Memories" instance=ExtResource("9_memory")]
+position = Vector2(30000, 0)
+data = ExtResource("13_m4")
+
+[node name="Entities" type="Node2D" parent="."]
+y_sort_enabled = true
+
+[node name="Archangel" parent="Entities" instance=ExtResource("7_angel")]
+position = Vector2(2600, 30)
+
+[node name="Player" parent="Entities" instance=ExtResource("6_player")]
+position = Vector2(0, 70)
+
+[node name="Breeze" parent="." instance=ExtResource("8_breeze")]
+position = Vector2(260, -70)
+
+[node name="WispTrail" type="Node2D" parent="."]
+z_index = 2
+script = ExtResource("14_trail")
+
+[node name="EndTrigger" type="Area2D" parent="."]
+position = Vector2(37000, 0)
+collision_layer = 2
+monitorable = false
+
+[node name="Shape" type="CollisionShape2D" parent="EndTrigger"]
+shape = SubResource("Shape_end")
+
+[node name="Camera" type="Camera2D" parent="."]
+position = Vector2(0, -150)
+position_smoothing_enabled = true
+position_smoothing_speed = 4.0
+
+[node name="HUD" type="CanvasLayer" parent="."]
+layer = 5
+
+[node name="MomentTimer" parent="HUD" instance=ExtResource("15_timer")]
+
+[node name="Flash" type="ColorRect" parent="HUD"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+color = Color(1, 1, 1, 0)
+
+[node name="BigBG" type="ColorRect" parent="HUD"]
+visible = false
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+color = Color(0, 0, 0, 0.7)
+
+[node name="BigText" type="Label" parent="HUD"]
+visible = false
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -900.0
+offset_top = -160.0
+offset_right = 900.0
+offset_bottom = 60.0
+theme_override_colors/font_color = Color(0.95, 0.9, 0.9, 1)
+theme_override_font_sizes/font_size = 110
+horizontal_alignment = 1
+vertical_alignment = 1
+autowrap_mode = 3
+
+[node name="GhostSpawner" type="Node" parent="."]
+script = ExtResource("17_spawner")
+
+[node name="Ending" type="Node" parent="."]
+script = ExtResource("18_ending")
+
+[node name="IntroEyes" parent="." instance=ExtResource("16_intro")]

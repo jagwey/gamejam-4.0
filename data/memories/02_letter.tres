@@ -1,0 +1,23 @@
+[gd_resource type="Resource" script_class="MemoryData" load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://scripts/memory/memory_data.gd" id="1_script"]
+[ext_resource type="Texture2D" path="res://assets/memories/letter/scene.png" id="2_scene"]
+[ext_resource type="Texture2D" path="res://assets/memories/letter/redeemed.png" id="3_redeemed"]
+[ext_resource type="Texture2D" path="res://assets/memories/letter/failed.png" id="4_failed"]
+
+[resource]
+script = ExtResource("1_script")
+id = &"letter"
+age_label = "16-17 yaş"
+intro_lines = PackedStringArray("[Kız] Bunu... sana yazdım. Sonra okursun belki.", "[Genç] Ne bu? Ciddi misin?", "Kâğıt ikiye, sonra dörde ayrılıyor. Sınıfta kahkahalar yükseliyor.")
+regret_lines = PackedStringArray("Aaa... bu lisede benden hoşlanan kız. Onun bana yazdığı mektubu yırtmıştım. O günden sonra girdiği depresyondan çıkamadı.")
+action_prompt = "Mektubu birleştir"
+choice_seconds = 6.0
+redeem_shout = "HAYIRRR BU KEZ BUNA İZİN VERMEM!"
+redeem_lines = PackedStringArray("Parçalar yeniden birleşti. Mektuptan sarı bir hüzme süzüldü.")
+redeem_flash = false
+ghosts_on_redeem = 2
+fail_lines = PackedStringArray("Mektubun parçaları yere döküldü. Kız sınıftan koşarak çıktı.")
+scene_texture = ExtResource("2_scene")
+redeemed_texture = ExtResource("3_redeemed")
+failed_texture = ExtResource("4_failed")

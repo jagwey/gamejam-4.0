@@ -1,0 +1,27 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://scripts/actors/wisp.gd" id="1_script"]
+
+[sub_resource type="Gradient" id="Gradient_fade"]
+offsets = PackedFloat32Array(0, 1)
+colors = PackedColorArray(1, 1, 1, 1, 1, 1, 1, 0)
+
+[node name="Wisp" type="Node2D"]
+script = ExtResource("1_script")
+
+[node name="Particles" type="CPUParticles2D" parent="."]
+emitting = false
+amount = 40
+lifetime = 1.2
+local_coords = false
+emission_shape = 1
+emission_sphere_radius = 10.0
+spread = 180.0
+gravity = Vector2(0, -20)
+initial_velocity_min = 5.0
+initial_velocity_max = 20.0
+scale_amount_min = 0.4
+scale_amount_max = 1.0
+color_ramp = SubResource("Gradient_fade")
+
+[node name="Sprite" type="AnimatedSprite2D" parent="."]

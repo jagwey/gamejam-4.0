@@ -1,0 +1,30 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/intro_eyes.gd" id="1_script"]
+[ext_resource type="Texture2D" path="res://assets/ui/eyelid.png" id="2_lid"]
+
+[node name="IntroEyes" type="CanvasLayer"]
+layer = 20
+script = ExtResource("1_script")
+
+[node name="Black" type="ColorRect" parent="."]
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+color = Color(0, 0, 0, 1)
+
+[node name="LidTop" type="TextureRect" parent="."]
+offset_right = 1920.0
+offset_bottom = 700.0
+mouse_filter = 2
+texture = ExtResource("2_lid")
+expand_mode = 1
+
+[node name="LidBottom" type="TextureRect" parent="."]
+offset_top = 380.0
+offset_right = 1920.0
+offset_bottom = 1080.0
+mouse_filter = 2
+texture = ExtResource("2_lid")
+expand_mode = 1
+flip_v = true

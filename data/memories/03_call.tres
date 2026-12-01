@@ -1,0 +1,23 @@
+[gd_resource type="Resource" script_class="MemoryData" load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://scripts/memory/memory_data.gd" id="1_script"]
+[ext_resource type="Texture2D" path="res://assets/memories/call/scene.png" id="2_scene"]
+[ext_resource type="Texture2D" path="res://assets/memories/call/redeemed.png" id="3_redeemed"]
+[ext_resource type="Texture2D" path="res://assets/memories/call/failed.png" id="4_failed"]
+
+[resource]
+script = ExtResource("1_script")
+id = &"call"
+age_label = "25 yaş"
+intro_lines = PackedStringArray("[Genç karakter] Bir tane daha!", "Telefon bir kez daha titrer, sonra bir kez daha. Her titreşimde masada küçük bir ışık yanıp söner.")
+regret_lines = PackedStringArray("Aaa... bu benim 25 yaşım. O gece annem üç kere aradı. Açmadım, eğleniyordum.", "Sabah hastaneden aradılar. Kalp krizi geçirmiş... Son kez sesimi duymak istemiş.")
+action_prompt = "Telefonu aç"
+choice_seconds = 6.0
+redeem_shout = "HAYIRRR BU KEZ BUNA İZİN VERMEM!"
+redeem_lines = PackedStringArray("Ruh masaya uzanıp telefonu çevirir. Genç karakter durur, bardağı bırakır, telefonu açar.", "[EFEKT] sicak_isik", "Müzik kısılır, bar ışıkları söner, geriye sadece telefonun sıcak ışığı kalır.", "[Anne] Oğlum... bir şey yok, sadece sesini duymak istedim.", "[Genç karakter] Buradayım anne. Hemen geliyorum. Seni seviyorum.", "[HUZME]", "Telefondan sarı bir hüzme çıkar ve peşine takılır.")
+redeem_flash = false
+ghosts_on_redeem = 2
+fail_lines = PackedStringArray("Telefon son kez titrer ve susar.", "[EKRAN] 3 Cevapsız Arama – Annem", "Ekran söner. Masada bardaklar tokuşur.", "[Ruh] O geceden sonra içkiyi hiç bırakmadım...", "[HUZME]", "Bardaktan siyah bir hüzme çıkar ve peşine takılır.")
+scene_texture = ExtResource("2_scene")
+redeemed_texture = ExtResource("3_redeemed")
+failed_texture = ExtResource("4_failed")

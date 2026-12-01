@@ -1,0 +1,23 @@
+[gd_resource type="Resource" script_class="MemoryData" load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://scripts/memory/memory_data.gd" id="1_script"]
+[ext_resource type="Texture2D" path="res://assets/memories/cat/scene.png" id="2_scene"]
+[ext_resource type="Texture2D" path="res://assets/memories/cat/redeemed.png" id="3_redeemed"]
+[ext_resource type="Texture2D" path="res://assets/memories/cat/failed.png" id="4_failed"]
+
+[resource]
+script = ExtResource("1_script")
+id = &"cat"
+age_label = "Çocukluk"
+intro_lines = PackedStringArray("[Çocuk] Bir gol daha... bir gol daha!", "[Kedi] Miyav... miyav...", "Çocuk topun peşinden koşuyor. Kediye dönüp bakmıyor bile.")
+regret_lines = PackedStringArray("Aaa... bu benim küçüklüğüm. Bu da... ölü kedim.", "Ve ben... ben onu beslemedim diye öldü.")
+action_prompt = "Kediyi besle"
+choice_seconds = 6.0
+redeem_shout = "HAYIRRR BU KEZ BUNA İZİN VERMEM!"
+redeem_lines = PackedStringArray("Süt kâsesini kediye bıraktın. Kedi mırlayarak içti, sonra bacağına süründü.")
+redeem_flash = false
+ghosts_on_redeem = 2
+fail_lines = PackedStringArray("[EFEKT] duman", "Kedi orada, açlıktan öldü. Geriye kara bir duman kaldı.")
+scene_texture = ExtResource("2_scene")
+redeemed_texture = ExtResource("3_redeemed")
+failed_texture = ExtResource("4_failed")

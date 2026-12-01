@@ -1,0 +1,58 @@
+# PROGRESS — GameJam 4.0
+
+## Tema
+"Kanatlarını tasarla, rüzgarı arkana al"
+Yön: felsefi oyun (detaylar kullanıcıdan bekleniyor)
+
+## Konsept (kullanıcıdan, 2026-12-01)
+Ölen karakter simsiyah boşlukta uyanır, esintiyi takip eder, baş melekle karşılaşır ("dümdüz ilerle, günahlarınla ve kötü ruhlarla karşılaşacaksın").
+Yolda hayatından günah anları (anılar):
+1. Çocukluk: aç kediyi beslemedi, kedi öldü. E → besler ("HAYIRRR BU KEZ BUNA İZİN VERMEM"); geçerse kedi ölür, siyah duman.
+2. 16-17 yaş: sevilen kızın aşk mektubunu yırttı, kız depresyona girdi. E → mektubu birleştirir, sarı hüzme peşe takılır; geçerse siyah hüzme.
+3. 25 yaş: BOŞ (içerik yok)
+4. 37 yaş: alkollü, hızlı araba kullanıyor, ağaca çarpıyor; eşini bırakıp kaçıyor, tır çarpıp ölüyor. E → eşi kurtarır, beyaz parlama ("bazen başkalarını kurtarmak gerekir").
+Kurtarılan her şey = sarı hüzme, kurtarılmayan = siyah.
+Kontroller: WASD hareket, sol tık vurma (hayalet), E kurtar, Space diyalog ilerlet / seçimde Geç (ilk 1 sn kilitli), R finalde yeniden başla.
+Ref: attachment "şimdi karakter gözlerini bir simsiy.txt"
+
+## Durum
+- [x] Repo hazır (boş, main)
+- [x] Oyun konsepti alındı
+- [x] Cevaplar: "sağ-sol som" = sonsuz boşluk; siyah hüzmeler sadece takip eder, sayıları cennet/cehennemi belirler; 25 yaşı Claude yazdı ("Cevapsız Arama", docs/GDD.md)
+- [x] Final + tam hikâye geldi → docs/STORY.md (asıl kaynak). Cennet/cehennem/eşit final, 37'de ret = "BENCİLSİN", iyi seçim = hayaletler (sol tık)
+- [x] Hikâyenin tamamı + final kodu (2026-12-01): STORY.md metinleri, [E] Kurtar / [SPACE] Geç (1 sn Space kilidi), hayaletler (2 vuruş, dokununca itme), 3 final (Cennet/Cehennem/Boşluk) + [R] yeniden başla. Smoke test tüm finalleri kapsıyor ve geçiyor
+- [ ] Açık: bakış açısı (varsayılan yandan + dar derinlik). Sol tık = hayaletler (karar verildi)
+- [x] GDD: docs/GDD.md
+- [x] Godot iskeleti (2026-12-01): intro göz açılışı, esinti, Baş Melek, 4 anı (data .tres), an-kaçıyor sayacı (E kurtarır / süre=siyah, Space seçim yapmaz), sarı/siyah hüzme zinciri, GameState, sol tık vuruş kancası, bitişte sayaç yer tutucusu. Smoke test geçiyor: `tools/smoke_test.gd`. Asset listesi README.md
+- [x] Görsel üretimi: Google Flow (Nano Banana 2.1) ile chibi 4 anı arka planı + 17 karakter/kedi sprite'ı üretildi ve oyuna işlendi (`assets/style/hero_master.jpg` stili)
+- [x] Geri bildirim (2026-12-01): "grafik çok kötü, oyun 20 sn". Plan v2: docs/PLAN.md (hedef 10-12 dk, panel/cutscene, mini oyunlar, asset manifest). tools/process_sprite.py (chroma key + grid → şerit) hazır
+- [x] v2 kod (cutscene, mini oyun, ara yollar, başlık, jenerik) · tamamlandı ve smoke test PASSED
+- [x] v2/v3 temel chibi görseller: 4 anı BG + 17 karakter/kedi sprite'ı tamamlandı (panel/final/fx/logo tasarımcıda: `docs/DESIGNER.md`)
+- [x] STİL v3 (kullanıcı 2026-12-01): ekibin chibi çizimi = tek stil kaynağı → assets/style/hero_master.jpg (+ _cut.png). Ana karakter ADSIZ. hero_idle/walk/portrait bu çizimden üretildi (eskiler assets/_raw/core/old_style/). PLAN §4 güncellendi. tools/pose_to_strip.py (tek poz → 4 kare şerit).
+- [x] Kapsam (kullanıcı 2026-12-01): "tasarımcı var, temel görseller yeter" → AI sadece karakter tek poz + 4 anı BG; panel/final/fx/logo tasarımcıda → docs/DESIGNER.md.
+- [x] Google Flow + Flow Music (Lyria 3.5): 21 temel chibi görsel + 11 özgün sahne müziği (`assets/audio/music/*.ogg`) ve 22 CC0/CC-BY SFX (`assets/audio/sfx/*.ogg`) üretildi (`assets/audio/ATTRIBUTION.md`)
+- [x] EPİLOG (kullanıcı 2026-12-01): her finalden sonra `"Onun bir adı yoktu."` + 10 sn tamamen `#000000` siyah yansıma ekranı eklendi (`scripts/world/ending.gd`)
+- [x] RELEASE (2026-12-01): smoke test → Windows export (`build/windows/Esinti.exe`) → `C:\Users\Osman\Games\Esinti` kurulum + masaüstü kısayolu → git commit/push + `gh release create v1.0`
+- [x] Motor / teknoloji seçimi (Godot 4.7.2, 2D)
+- [x] Core loop prototipi (iskelet içinde; düşmanlar ve final yok)
+
+## Kararlar
+- Motor: Godot 4.7.2 standard (GDScript), **2D** (3D'den vazgeçildi)
+  - Exe: `C:\Users\Osman\tools\godot472\Godot_v4.7.2-stable_win64_console.exe`
+  - Export template 4.7.2.stable kurulu
+- Süre: ~15 saat kaldı (2026-12-01 itibarıyla), ekip 4 kişi
+- Görseller: ekipte tasarımcı var. Claude AI ile ilk/placeholder görselleri üretir, tasarımcı düzenler
+
+## Görsel/animasyon hattı
+- Kullanıcı 2D görselleri verir → Claude frame/animasyon üretir
+- Erişim: Nim'de Nano Banana Pro Edit (25 kr/görsel), Nano Banana 2.1 Edit (8 kr), Veo 3.1 Fast (200 kr/8 sn), Seedance 2 Fast (125 kr/5 sn)
+- ENGEL: Nim kredisi 0 (2026-12-01). Gemini/fal API anahtarı yok. ffmpeg + python var.
+- Plan: döngü animasyonları → Nano Banana ile tek görselde sprite sheet grid; karmaşık hareket → Veo yeşil ekran → ffmpeg ile frame çıkar + chroma key
+
+## Ajan defteri
+- AI görsel testi · antigravity/gemini-4-neon · assets/_probe/ · bitti · generate_image çalışıyor (referans görsel destekli, max 16:9, JPG çıktı, alfa yok). Kalan: karakterler için düz renk arka plan + key ile PNG alfa
+- Godot iskeleti · claudeAgent/claude-opus-5-5 · project.godot, scenes/, scripts/, data/, tools/, assets/ (player,npc,fx,env,memories,ui), README.md, .gitignore · durum: bitti · import+headless run temiz, smoke test PASSED · kalan: düşmanlar (player.gd `_apply_hits` kancası), final (main.gd `_on_end_reached`), gerçek görseller (README tablosu), ses
+- STORY.md uygulaması (anı metinleri, E/Space seçimi, hayaletler, 3 final) · claudeAgent/claude-opus-5-5 · data/memories/*.tres, scripts/ui/moment_timer.gd, scripts/memory/, scripts/actors/ghost*, scripts/world/main.gd, scenes/, tools/, README.md, docs/GDD.md · bitti · anı metinleri STORY.md'den, E/Space seçimi + hint, hayaletler (ghost.gd/ghost_spawner.gd), ending.gd (3 final + R restart), 4 yeni placeholder (ghost, wings, paper_piece, rope), smoke test genişletildi ve PASSED · kalan: gerçek görseller, ses, final efektlerinin gözle ayarı
+- PLAN v2 kod + ayna epiloğu + test · antigravity_2/gemini-4-neon (devir ← claudeAgent) · scripts/, scenes/, data/, tools/smoke_test.gd, project.godot · bitti · başlık ekranı, mini oyunlar, 10 sn #000000 ayna epiloğu ("Onun bir adı yoktu."), jenerik + CC-BY atıfı ve runtime düzeltmeleri tamamlandı; `smoke_test.gd` PASSED
+- Görsel v3 chibi temel varlıklar (Google Flow Nano Banana 2.1) · antigravity/gemini-4-neon · assets/memories/*, assets/npc/archangel_idle.png, assets/enemies/ghost_float.png · bitti · 21/21 tamamlandı (4 anı BG 1920x1080 + 17 karakter/kedi sprite'ı yeşil despill + #050508 QA temiz; hamlar `assets/_raw/*/v3/`, eskiler `old_style/`)
+- Ses SFX + Google Flow Music (Lyria 3.5) · antigravity_2/gemini-4-neon (devir ← antigravity_3 ← claudeAgent) · assets/audio/sfx, assets/audio/music, assets/audio/ATTRIBUTION.md, assets/_raw/music_cc0 · bitti · 22/22 SFX (CC0/CC-BY, 44.1kHz OGG) + 11/11 Flow Music (Lyria 3.5 Instrumental, 44.1kHz OGG) + 11 CC0 yedek doğrulandı

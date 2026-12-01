@@ -1,0 +1,37 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://scripts/actors/player.gd" id="1_script"]
+[ext_resource type="Texture2D" path="res://assets/player/attack_slash.png" id="3_slash"]
+
+[sub_resource type="RectangleShape2D" id="Shape_body"]
+size = Vector2(48, 20)
+
+[sub_resource type="RectangleShape2D" id="Shape_hit"]
+size = Vector2(140, 130)
+
+[node name="Player" type="CharacterBody2D"]
+collision_mask = 0
+motion_mode = 1
+script = ExtResource("1_script")
+
+[node name="Sprite" type="AnimatedSprite2D" parent="."]
+
+[node name="Body" type="CollisionShape2D" parent="."]
+shape = SubResource("Shape_body")
+
+[node name="WispAnchor" type="Marker2D" parent="."]
+position = Vector2(-40, -120)
+
+[node name="Hitbox" type="Area2D" parent="."]
+position = Vector2(80, -80)
+collision_layer = 4
+collision_mask = 8
+monitoring = false
+monitorable = false
+
+[node name="Shape" type="CollisionShape2D" parent="Hitbox"]
+shape = SubResource("Shape_hit")
+
+[node name="Slash" type="Sprite2D" parent="Hitbox"]
+visible = false
+texture = ExtResource("3_slash")
