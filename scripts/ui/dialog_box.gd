@@ -1,19 +1,19 @@
 extends CanvasLayer
-## Overhauled obsidian-ink DialogBox (autoload "Dialog", layer 10).
+## Undertale-inspired monochrome ink DialogBox (autoload "Dialog", layer 10).
 ## Supports:
 ##   await Dialog.play(lines, default_speaker)
-##   var idx: int = await Dialog.ask_choice(question, options, speaker)
-## Left chibi portrait frame auto-maps speaker names; soft typewriter voice blips;
-## breathing diamond cursor; choice support for Archangel & Echoes.
+##   var idx: int = await Dialog.ask_choice(question, options, speaker, time_limit)
+## Crisp #040408 box + 4px #F6F4F0 border, left chibi portrait, typewriter voice blips,
+## keyboard + mouse choice navigation, and optional countdown bar.
 
 signal finished
 signal choice_made(index: int)
 
 const UI := preload("res://scripts/ui/ui_theme.gd")
-const CHARS_PER_SECOND := 42.0
+const CHARS_PER_SECOND := 52.0
 
 const PORTRAITS := {
-	"Ruh": "res://assets/portraits/hero.png",
+	"Ruh": "res://assets/portraits/hero_neutral.png",
 	"Baş Melek": "res://assets/npc/archangel_portrait.png",
 	"Çocuk": "res://assets/portraits/child.png",
 	"Kedi": "res://assets/portraits/cat.png",
@@ -25,13 +25,20 @@ const PORTRAITS := {
 	"Eşin": "res://assets/portraits/wife.png",
 }
 
+const HERO_EXPR_PORTRAITS := {
+	&"neutral": "res://assets/portraits/hero_neutral.png",
+	&"surprised": "res://assets/portraits/hero_surprised.png",
+	&"sad": "res://assets/portraits/hero_sad.png",
+	&"angry": "res://assets/portraits/hero_angry.png",
+}
+
 const SPEAKER_COLORS := {
-	"Ruh": Color(0.66, 0.78, 0.91),
-	"Baş Melek": Color(0.95, 0.84, 0.54),
-	"Anne": Color(0.92, 0.76, 0.66),
-	"Eşin": Color(0.92, 0.76, 0.66),
-	"Kız": Color(0.92, 0.76, 0.68),
-	"Kedi": Color(0.86, 0.80, 0.70),
+	"Ruh": Color(0.68, 0.84, 0.98),
+	"Baş Melek": Color(1.0, 0.88, 0.48),
+	"Anne": Color(0.96, 0.80, 0.72),
+	"Eşin": Color(0.96, 0.80, 0.72),
+	"Kız": Color(0.96, 0.78, 0.74),
+	"Kedi": Color(0.92, 0.86, 0.74),
 }
 
 const VOICE_PITCH := {
@@ -48,14 +55,19 @@ var is_open := false
 var is_choosing := false
 
 var _box: PanelContainer
-var _inner_border: Panel
 var _portrait_wrap: PanelContainer
 var _portrait: TextureRect
 var _speaker_label: Label
 var _text_label: Label
 var _hint_label: Label
+var _choice_panel: PanelContainer
 var _choice_box: VBoxContainer
 var _choice_buttons: Array[Button] = []
+var _choice_timer_bar: ProgressBar
+var _choice_time_left := 0.0
+var _choice_time_total := 0.0
+var _choice_elapsed := 0.0
+var _selected_choice := 0
 
 var _lines: PackedStringArray = PackedStringArray()
 var _index := -1
@@ -66,12 +78,16 @@ var _default_speaker := ""
 var _current_speaker := ""
 var _portrait_cache := {}
 var _t := 0.0
+var _hero_mood: StringName = &"neutral"
+var _explicit_mood := false
+var _choice_moods: Array = []
 
 
 func _ready() -> void:
+	layer = 12
 	_build_ui()
 	_box.visible = false
-	_choice_box.visible = false
+	_choice_panel.visible = false
 
 
 func _build_ui() -> void:
@@ -81,13 +97,15 @@ func _build_ui() -> void:
 	_box.anchor_right = 0.5
 	_box.anchor_top = 1.0
 	_box.anchor_bottom = 1.0
-	_box.offset_left = -640.0
-	_box.offset_top = -274.0
-	_box.offset_right = 640.0
-	_box.offset_bottom = -42.0
+	_box.offset_left = -635.0
+	_box.offset_top = -248.0
+	_box.offset_right = 635.0
+	_box.offset_bottom = -32.0
 	_box.mouse_filter = Control.MOUSE_FILTER_STOP
-	_box.add_theme_stylebox_override("panel", UI.make_ink_box(
-		Color(0.05, 0.048, 0.078, 0.94), Color(0.86, 0.74, 0.46, 0.62), 2, 14, 24, 18))
+	_box.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+			_gui_click_advance())
+	_box.add_theme_stylebox_override("panel", UI.make_sketch_box(34, 24))
 	add_child(_box)
 
 	var hbox := HBoxContainer.new()
@@ -95,60 +113,105 @@ func _build_ui() -> void:
 	_box.add_child(hbox)
 
 	_portrait_wrap = PanelContainer.new()
-	_portrait_wrap.custom_minimum_size = Vector2(168, 168)
+	_portrait_wrap.custom_minimum_size = Vector2(162, 162)
 	_portrait_wrap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_portrait_wrap.add_theme_stylebox_override("panel", UI.make_ink_box(
-		Color(0.08, 0.075, 0.12, 0.85), Color(0.86, 0.74, 0.46, 0.35), 1, 12, 8, 8))
+	_portrait_wrap.add_theme_stylebox_override("panel", UI.make_sketch_box(12, 12, Color(0.95, 0.92, 0.86, 0.90)))
 	hbox.add_child(_portrait_wrap)
 
 	_portrait = TextureRect.new()
 	_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_portrait.custom_minimum_size = Vector2(150, 150)
+	_portrait.custom_minimum_size = Vector2(138, 138)
 	_portrait_wrap.add_child(_portrait)
 
 	var right := VBoxContainer.new()
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right.add_theme_constant_override("separation", 8)
+	right.add_theme_constant_override("separation", 6)
 	hbox.add_child(right)
 
 	_speaker_label = Label.new()
 	_speaker_label.name = "Speaker"
 	_speaker_label.add_theme_font_override("font", UI.serif_bold())
-	_speaker_label.add_theme_font_size_override("font_size", 28)
+	_speaker_label.add_theme_font_size_override("font_size", 25)
 	right.add_child(_speaker_label)
 
 	_text_label = Label.new()
 	_text_label.name = "Text"
 	_text_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_text_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_text_label.add_theme_font_override("font", UI.sans())
-	_text_label.add_theme_font_size_override("font_size", 30)
-	_text_label.add_theme_color_override("font_color", UI.TEXT_IVORY)
+	_text_label.add_theme_font_override("font", UI.serif())
+	_text_label.add_theme_font_size_override("font_size", 26)
+	_text_label.add_theme_color_override("font_color", Color(0.97, 0.94, 0.88))
 	right.add_child(_text_label)
 
 	_hint_label = Label.new()
 	_hint_label.name = "Hint"
-	_hint_label.text = "◆  [Space]"
+	_hint_label.text = "[Space / Tıkla] Devam"
 	_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_hint_label.add_theme_font_override("font", UI.sans_semibold())
-	_hint_label.add_theme_font_size_override("font_size", 18)
-	_hint_label.add_theme_color_override("font_color", Color(0.95, 0.84, 0.54, 0.72))
+	_hint_label.add_theme_font_override("font", UI.serif_italic())
+	_hint_label.add_theme_font_size_override("font_size", 17)
+	_hint_label.add_theme_color_override("font_color", Color(0.98, 0.87, 0.52, 0.88))
 	right.add_child(_hint_label)
+
+	_choice_panel = PanelContainer.new()
+	_choice_panel.name = "ChoicePanel"
+	_choice_panel.anchor_left = 0.5
+	_choice_panel.anchor_right = 0.5
+	_choice_panel.anchor_top = 1.0
+	_choice_panel.anchor_bottom = 1.0
+	_choice_panel.offset_left = -400.0
+	_choice_panel.offset_top = -548.0
+	_choice_panel.offset_right = 400.0
+	_choice_panel.offset_bottom = -264.0
+	_choice_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_choice_panel.add_theme_stylebox_override("panel", UI.make_sketch_box(28, 22))
+	add_child(_choice_panel)
+
+	var cwrap := VBoxContainer.new()
+	cwrap.add_theme_constant_override("separation", 10)
+	_choice_panel.add_child(cwrap)
 
 	_choice_box = VBoxContainer.new()
 	_choice_box.name = "Choices"
-	_choice_box.anchor_left = 0.5
-	_choice_box.anchor_right = 0.5
-	_choice_box.anchor_top = 1.0
-	_choice_box.anchor_bottom = 1.0
-	_choice_box.offset_left = -360.0
-	_choice_box.offset_top = -520.0
-	_choice_box.offset_right = 360.0
-	_choice_box.offset_bottom = -292.0
-	_choice_box.alignment = BoxContainer.ALIGNMENT_END
-	_choice_box.add_theme_constant_override("separation", 12)
-	add_child(_choice_box)
+	_choice_box.add_theme_constant_override("separation", 6)
+	cwrap.add_child(_choice_box)
+
+	_choice_timer_bar = ProgressBar.new()
+	_choice_timer_bar.custom_minimum_size = Vector2(0, 12)
+	_choice_timer_bar.max_value = 1.0
+	_choice_timer_bar.value = 1.0
+	_choice_timer_bar.show_percentage = false
+	_choice_timer_bar.visible = false
+	UI.style_gauge(_choice_timer_bar, Color(0.98, 0.86, 0.46, 0.96))
+	cwrap.add_child(_choice_timer_bar)
+
+
+func set_hero_mood(mood: StringName, explicit: bool = true) -> void:
+	var m := mood if HERO_EXPR_PORTRAITS.has(mood) else &"neutral"
+	_hero_mood = m
+	_explicit_mood = explicit
+	if _current_speaker == "Ruh":
+		var p_path := String(HERO_EXPR_PORTRAITS.get(m, PORTRAITS["Ruh"]))
+		var tex := _load_portrait(p_path)
+		if tex:
+			_portrait.texture = tex
+			_portrait_wrap.visible = true
+	var tree := get_tree()
+	if tree:
+		var p := tree.get_first_node_in_group("player")
+		if p and p.has_method("set_expression"):
+			p.set_expression(m, 0.0)
+
+
+func _reset_player_mood() -> void:
+	_hero_mood = &"neutral"
+	_explicit_mood = false
+	_choice_moods.clear()
+	var tree := get_tree()
+	if tree:
+		var p := tree.get_first_node_in_group("player")
+		if p and p.has_method("reset_expression"):
+			p.reset_expression()
 
 
 func play(lines: PackedStringArray, speaker: String = "") -> void:
@@ -156,54 +219,107 @@ func play(lines: PackedStringArray, speaker: String = "") -> void:
 		await finished
 	if lines.is_empty():
 		return
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_lines = lines
 	_index = -1
 	_default_speaker = speaker
 	is_open = true
 	is_choosing = false
-	_choice_box.visible = false
+	_choice_panel.visible = false
 	_box.visible = true
 	_box.modulate.a = 0.0
-	create_tween().tween_property(_box, "modulate:a", 1.0, 0.18)
+	create_tween().tween_property(_box, "modulate:a", 1.0, 0.14)
 	_show_next()
 	await finished
 
 
-func ask_choice(question: String, options: Array, speaker: String = "") -> int:
+func ask_choice(question: String, options: Array, speaker: String = "", time_limit: float = 0.0, option_moods: Array = []) -> int:
 	if is_open:
 		await finished
 	if options.is_empty():
 		return 0
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	is_open = true
 	is_choosing = true
 	_default_speaker = speaker
+	_choice_moods = option_moods.duplicate()
+	if _choice_moods.is_empty() and options.size() >= 2:
+		for i in options.size():
+			_choice_moods.append(&"sad" if i == options.size() - 1 else &"angry")
+
 	_apply_speaker_header(speaker)
-	_text_label.text = question
+	_text_label.text = "* " + question if not question.begins_with("*") else question
 	_text_label.visible_characters = -1
 	_typing = false
 	_hint_label.visible = false
 	_box.visible = true
 	_box.modulate.a = 1.0
 
+	_choice_time_total = time_limit
+	_choice_time_left = time_limit
+	_choice_elapsed = 0.0
+	_choice_timer_bar.visible = time_limit > 0.0
+	_choice_timer_bar.value = 1.0
+	_choice_timer_bar.modulate = Color(1.0, 0.88, 0.48)
+
 	for c in _choice_box.get_children():
 		c.queue_free()
 	_choice_buttons.clear()
+	_selected_choice = 0
+
+	var n_norm := StyleBoxEmpty.new()
+	var n_hov := UI.make_brush_box(22, 10, Color(1.0, 0.90, 0.65, 0.82))
+
 	for i in options.size():
+		var label_txt := String(options[i])
 		var btn := Button.new()
-		btn.text = "◆  %s" % String(options[i])
+		btn.text = ("   " + label_txt)
+		btn.set_meta("raw_label", label_txt)
 		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		btn.custom_minimum_size = Vector2(680, 56)
-		btn.add_theme_font_override("font", UI.sans_semibold())
-		btn.add_theme_font_size_override("font_size", 24)
+		btn.custom_minimum_size = Vector2(720, 50)
+		btn.add_theme_font_override("font", UI.serif_bold())
+		btn.add_theme_font_size_override("font_size", 23)
+		btn.add_theme_stylebox_override("normal", n_norm)
+		btn.add_theme_stylebox_override("hover", n_hov)
+		btn.add_theme_stylebox_override("focus", n_hov)
+		btn.add_theme_stylebox_override("pressed", n_hov)
+		btn.add_theme_color_override("font_color", Color(0.92, 0.90, 0.84, 0.88))
+		btn.add_theme_color_override("font_hover_color", Color(1.0, 0.88, 0.48))
+		btn.add_theme_color_override("font_focus_color", Color(1.0, 0.88, 0.48))
 		var idx := i
 		btn.pressed.connect(func(): pick_choice(idx))
-		btn.focus_entered.connect(func(): Audio.play_sfx("ui_select", -14.0))
+		btn.focus_entered.connect(func():
+			_selected_choice = idx
+			_refresh_choice_cursors()
+			Audio.play_sfx("ui_select", -14.0))
+		btn.mouse_entered.connect(func(): btn.grab_focus())
 		_choice_box.add_child(btn)
 		_choice_buttons.append(btn)
-	_choice_box.visible = true
+
+	_refresh_choice_cursors()
+	_choice_panel.visible = true
 	_choice_buttons[0].grab_focus.call_deferred()
 	var chosen: int = await choice_made
 	return chosen
+
+
+func select_choice(idx: int) -> void:
+	if not is_choosing or _choice_buttons.is_empty():
+		return
+	_selected_choice = clampi(idx, 0, _choice_buttons.size() - 1)
+	_choice_buttons[_selected_choice].grab_focus()
+	_refresh_choice_cursors()
+
+
+func _refresh_choice_cursors() -> void:
+	for i in _choice_buttons.size():
+		var b := _choice_buttons[i]
+		if not is_instance_valid(b):
+			continue
+		var raw := String(b.get_meta("raw_label", b.text))
+		b.text = ("✦  " + raw) if i == _selected_choice else ("   " + raw)
+	if is_choosing and _selected_choice >= 0 and _selected_choice < _choice_moods.size():
+		set_hero_mood(_choice_moods[_selected_choice], true)
 
 
 func pick_choice(index: int) -> void:
@@ -211,8 +327,10 @@ func pick_choice(index: int) -> void:
 		return
 	is_choosing = false
 	is_open = false
-	_choice_box.visible = false
+	_choice_time_total = 0.0
+	_choice_panel.visible = false
 	_box.visible = false
+	_reset_player_mood()
 	Audio.play_sfx("ui_select", -6.0)
 	choice_made.emit(index)
 	finished.emit()
@@ -237,11 +355,34 @@ func abort() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not is_open or is_choosing:
+	if not is_open:
 		return
-	if event.is_action_pressed("skip_dialog") and not event.is_echo():
+	if is_choosing:
+		if event.is_echo():
+			return
+		if event.is_action_pressed("move_up") or event.is_action_pressed("ui_up"):
+			get_viewport().set_input_as_handled()
+			_move_choice(-1)
+		elif event.is_action_pressed("move_down") or event.is_action_pressed("ui_down"):
+			get_viewport().set_input_as_handled()
+			_move_choice(1)
+		elif event.is_action_pressed("interact") or event.is_action_pressed("skip_dialog") or event.is_action_pressed("ui_accept"):
+			get_viewport().set_input_as_handled()
+			if _choice_time_total <= 0.0 or _choice_elapsed >= 0.45:
+				pick_choice(_selected_choice)
+		return
+
+	if (event.is_action_pressed("skip_dialog") or event.is_action_pressed("ui_accept") or event.is_action_pressed("interact")) and not event.is_echo():
 		get_viewport().set_input_as_handled()
 		advance()
+
+
+func _move_choice(dir: int) -> void:
+	if _choice_buttons.is_empty():
+		return
+	_selected_choice = posmod(_selected_choice + dir, _choice_buttons.size())
+	_choice_buttons[_selected_choice].grab_focus()
+	_refresh_choice_cursors()
 
 
 func _gui_click_advance() -> void:
@@ -251,8 +392,19 @@ func _gui_click_advance() -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
+	if is_choosing and _choice_time_total > 0.0:
+		_choice_elapsed += delta
+		_choice_time_left = maxf(0.0, _choice_time_left - delta)
+		var ratio := _choice_time_left / _choice_time_total
+		_choice_timer_bar.value = ratio
+		if ratio < 0.32:
+			_choice_timer_bar.modulate = Color(0.95, 0.35, 0.30)
+		if _choice_time_left <= 0.0:
+			pick_choice(maxi(0, _choice_buttons.size() - 1))
+			return
+
 	if _hint_label.visible:
-		_hint_label.modulate.a = 0.55 + 0.40 * sin(_t * 3.8)
+		_hint_label.modulate.a = 0.60 + 0.35 * sin(_t * 4.0)
 	if not _typing:
 		return
 	_typed += delta * CHARS_PER_SECOND
@@ -281,7 +433,27 @@ func _show_next() -> void:
 		if close > 0:
 			speaker = line.substr(1, close - 1)
 			line = line.substr(close + 1).strip_edges()
+	var mood_override: StringName = &""
+	var colon := speaker.find(":")
+	if colon > 0:
+		mood_override = StringName(speaker.substr(colon + 1).strip_edges().to_lower())
+		speaker = speaker.substr(0, colon).strip_edges()
+	if mood_override != &"":
+		set_hero_mood(mood_override, true)
+	elif speaker == "Ruh" and not _explicit_mood:
+		var low := line.to_lower()
+		if "hayır" in low or "yeter" in low or "!" in low:
+			set_hero_mood(&"angry", false)
+		elif "?" in low or "kaza" in low or "çarp" in low or "şok" in low:
+			set_hero_mood(&"surprised", false)
+		elif "pişman" in low or "keşke" in low or "öldü" in low or "yalnız" in low or "soğuk" in low or "silik" in low or "karanlık" in low:
+			set_hero_mood(&"sad", false)
+		else:
+			set_hero_mood(&"neutral", false)
+
 	_apply_speaker_header(speaker)
+	if line != "" and not line.begins_with("*") and not line.begins_with("\""):
+		line = "* " + line
 	_text_label.text = line
 	_text_label.visible_characters = 0
 	_typed = 0.0
@@ -290,21 +462,26 @@ func _show_next() -> void:
 	_hint_label.visible = false
 
 
+func _load_portrait(p_path: String) -> Texture2D:
+	if p_path == "":
+		return null
+	if not _portrait_cache.has(p_path) and ResourceLoader.exists(p_path):
+		_portrait_cache[p_path] = load(p_path) as Texture2D
+	return _portrait_cache.get(p_path)
+
+
 func _apply_speaker_header(speaker: String) -> void:
 	_current_speaker = speaker
 	_speaker_label.text = speaker
 	_speaker_label.visible = speaker != ""
-	var col: Color = SPEAKER_COLORS.get(speaker, UI.TEXT_IVORY)
+	var col: Color = SPEAKER_COLORS.get(speaker, Color(0.96, 0.95, 0.94))
 	_speaker_label.add_theme_color_override("font_color", col)
-	var p_path: String = PORTRAITS.get(speaker, "")
-	if p_path != "":
-		if not _portrait_cache.has(p_path) and ResourceLoader.exists(p_path):
-			_portrait_cache[p_path] = load(p_path) as Texture2D
-		var tex: Texture2D = _portrait_cache.get(p_path)
-		if tex:
-			_portrait.texture = tex
-			_portrait_wrap.visible = true
-			return
+	var p_path: String = String(HERO_EXPR_PORTRAITS.get(_hero_mood, PORTRAITS["Ruh"])) if speaker == "Ruh" else String(PORTRAITS.get(speaker, ""))
+	var tex := _load_portrait(p_path)
+	if tex:
+		_portrait.texture = tex
+		_portrait_wrap.visible = true
+		return
 	_portrait_wrap.visible = false
 
 
@@ -312,4 +489,5 @@ func _close() -> void:
 	is_open = false
 	_typing = false
 	_box.visible = false
+	_reset_player_mood()
 	finished.emit()

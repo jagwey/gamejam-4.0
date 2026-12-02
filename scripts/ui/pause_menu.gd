@@ -34,12 +34,12 @@ func _build() -> void:
 	add_child(center)
 
 	_panel = PanelContainer.new()
-	_panel.custom_minimum_size = Vector2(600, 0)
-	_panel.add_theme_stylebox_override("panel", UI.make_ink_box(UI.INK_DEEP, UI.GOLD_SOFT, 2, 16, 36, 30))
+	_panel.custom_minimum_size = Vector2(610, 0)
+	_panel.add_theme_stylebox_override("panel", UI.make_sketch_box(42, 32))
 	center.add_child(_panel)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 18)
+	vbox.add_theme_constant_override("separation", 16)
 	_panel.add_child(vbox)
 
 	_title_lbl = Label.new()
@@ -50,8 +50,7 @@ func _build() -> void:
 	_title_lbl.add_theme_color_override("font_color", UI.GOLD_BRIGHT)
 	vbox.add_child(_title_lbl)
 
-	var sep := HSeparator.new()
-	vbox.add_child(sep)
+	vbox.add_child(UI.make_flourish(340.0))
 
 	for item in [[&"Music", "Müzik"], [&"SFX", "Ses Efektleri"], [&"Ambience", "Ortam"]]:
 		var row := HBoxContainer.new()
@@ -74,26 +73,41 @@ func _build() -> void:
 		_sliders[bus_name] = sl
 		vbox.add_child(row)
 
-	_fullscreen_btn = Button.new()
+	_fullscreen_btn = _style_pause_btn(Button.new())
 	_fullscreen_btn.pressed.connect(_toggle_fullscreen)
 	vbox.add_child(_fullscreen_btn)
 
 	var controls := Label.new()
-	controls.text = "WASD: Yürü   ·   E: Etkileşim / Müdahale\nSol Tık / F: Esinti Dalgası   ·   Space: Devam / Seyirci Kal"
+	controls.text = "WASD: Yürü   ·   E: Etkileşim\nSol Tık / F: Esinti Formu   ·   TAB / Sağ Tık: Ruh Görüşü"
 	controls.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	controls.add_theme_font_size_override("font_size", 18)
+	controls.add_theme_font_size_override("font_size", 17)
 	controls.add_theme_color_override("font_color", UI.TEXT_MUTED)
 	vbox.add_child(controls)
 
-	_resume_btn = Button.new()
+	_resume_btn = _style_pause_btn(Button.new())
 	_resume_btn.text = "Devam Et"
 	_resume_btn.pressed.connect(close)
 	vbox.add_child(_resume_btn)
 
-	_title_return_btn = Button.new()
+	_title_return_btn = _style_pause_btn(Button.new())
 	_title_return_btn.text = "Ana Menüye Dön"
 	_title_return_btn.pressed.connect(_return_to_title)
 	vbox.add_child(_title_return_btn)
+
+
+func _style_pause_btn(b: Button) -> Button:
+	var empty := StyleBoxEmpty.new()
+	var hov := UI.make_brush_box(28, 10, Color(1.0, 0.90, 0.65, 0.82))
+	b.add_theme_font_override("font", UI.serif_bold())
+	b.add_theme_font_size_override("font_size", 24)
+	b.add_theme_stylebox_override("normal", empty)
+	b.add_theme_stylebox_override("hover", hov)
+	b.add_theme_stylebox_override("focus", hov)
+	b.add_theme_stylebox_override("pressed", hov)
+	b.add_theme_color_override("font_color", UI.TEXT_IVORY)
+	b.add_theme_color_override("font_hover_color", UI.GOLD_BRIGHT)
+	b.add_theme_color_override("font_focus_color", UI.GOLD_BRIGHT)
+	return b
 
 
 func open_pause() -> void:
