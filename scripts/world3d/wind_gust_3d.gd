@@ -8,6 +8,8 @@ extends Node3D
 signal finished(total_hits: int, total_kills: int)
 signal combo_changed(combo: int, is_gold: bool)
 signal state_updated(time_left: float, max_time: float, combo: int, is_gold: bool)
+## v3.5 guide mode: Esinti is a separate yellow/white wind entity, no longer the player's form.
+signal dispatch_finished(total_hits: int, total_kills: int)
 
 const WIND_SHADER := preload("res://shaders/wind_ribbon.gdshader")
 const WIND_BRUSH_PATH := "res://assets/fx/wind_brush.png"
@@ -56,6 +58,23 @@ var _vortex_inner: Sprite3D
 var _head_light: OmniLight3D
 var _wake_emitters: Array[CPUParticles3D] = []
 var _wake_motes_mat: StandardMaterial3D
+
+# --- v3.5 guide-mode state ---
+const GUIDE_SEEK_RADIUS := 8.5
+const GUIDE_LEAD := 2.6
+## keep-out radius around the player: Esinti never overlaps the spirit.
+const GUIDE_MIN_SEP := 1.7
+const GUIDE_TRAIL_IDLE := 9
+const GUIDE_TRAIL_DISPATCH := 16
+const GUIDE_CORE := Color(1.0, 0.97, 0.86, 1.0)
+const GUIDE_EDGE := Color(0.98, 0.84, 0.40, 1.0)
+const GUIDE_LIGHT := Color(1.0, 0.90, 0.62)
+var guide_mode := false
+var dispatching := false
+var guide_goal := Vector3.INF
+var _returning := false
+var _dispatch_t := 0.0
+var _beckon := 0.0
 
 
 func _ready() -> void:
@@ -266,6 +285,9 @@ func empower_gold() -> void:
 
 
 func release_wind() -> void:
+	if guide_mode:
+		recall()
+		return
 	if _ending or not active:
 		return
 	Audio.play_sfx("wing_flap", -12.0, 1.4)
@@ -274,6 +296,10 @@ func release_wind() -> void:
 
 
 func end_wind() -> void:
+	if guide_mode:
+		if dispatching:
+			_finish_dispatch()
+		return
 	if _ending:
 		return
 	_ending = true
@@ -301,6 +327,9 @@ func end_wind() -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
+	if guide_mode:
+		_guide_process(delta)
+		return
 	if not active:
 		return
 	if Dialog.is_open or PauseMenu.is_open or owner_player == null or not is_instance_valid(owner_player):
@@ -464,7 +493,10 @@ func _push_trail_point(pt: Vector3) -> void:
 		return
 	if _trail[0].distance_squared_to(pt) >= 0.0081:
 		_trail.insert(0, pt)
-		while _trail.size() > TRAIL_CAP:
+		var cap := TRAIL_CAP
+		if guide_mode:
+			cap = GUIDE_TRAIL_DISPATCH if dispatching else GUIDE_TRAIL_IDLE
+		while _trail.size() > cap:
 			_trail.pop_back()
 	else:
 		_trail[0] = pt
@@ -474,6 +506,8 @@ func _sync_head_visuals() -> void:
 	if _vortex_root:
 		_vortex_root.position = head_pos
 		var pulse := 1.0 + sin(_t * 10.5) * 0.09
+		if guide_mode and not dispatching:
+			pulse *= 0.62
 		_vortex_root.scale = Vector3.ONE * pulse
 		var vp := get_viewport()
 		var cam := vp.get_camera_3d() if vp else null
@@ -558,6 +592,8 @@ func _emit_ribbon_strip(pts: Array[Vector3], vertical: bool) -> void:
 		else:
 			tangent = tangent.normalized()
 		var half_w := lerpf(0.66, 0.20, u)
+		if guide_mode:
+			half_w *= 0.82 if dispatching else 0.52
 		var side: Vector3
 		if vertical:
 			side = Vector3(0.0, half_w * 0.72, 0.0)
@@ -680,3 +716,224 @@ func _spawn_return_motes(from_pos: Vector3) -> void:
 		var tw := mote.create_tween()
 		tw.tween_property(mote, "position", target, 0.36 + float(i) * 0.08).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 		tw.tween_callback(mote.queue_free)
+
+
+# =====================================================================
+# v3.5 — Esinti as a separate guide entity (yellow/white wind beam).
+# Floats ahead toward the next objective, waits for the player, beckons
+# when they stray, and on call (F / Sol Tık / E) flies out on autopilot
+# to push shadows, wake lanterns/sparks and stir memory-room minigames,
+# then returns to the player's side.
+# =====================================================================
+func start_guide(p: Node3D) -> void:
+	owner_player = p
+	guide_mode = true
+	active = true
+	_ending = false
+	dispatching = false
+	_sync_bounds_from_owner()
+	head_pos = p.global_position + Vector3(1.1, 1.55, -2.2)
+	_trail.clear()
+	for i in 6:
+		_trail.append(head_pos + Vector3(0.0, 0.0, 0.16 * float(i)))
+	_apply_guide_look(false)
+	_sync_head_visuals()
+	_rebuild_ribbon_mesh()
+
+
+func dispatch() -> bool:
+	if not guide_mode or dispatching or owner_player == null or not is_instance_valid(owner_player):
+		return false
+	_sync_bounds_from_owner()
+	dispatching = true
+	_returning = false
+	_dispatch_t = 0.0
+	combo = 0
+	kills = 0
+	is_gold = false
+	hitstop_timer = 0.0
+	_hit_cds.clear()
+	max_time = 3.6 if in_room else 4.6
+	time_left = 3.0 if in_room else 3.6
+	_apply_guide_look(true)
+	Audio.play_sfx("wisp_chime", -9.0, 1.18)
+	Audio.play_sfx("wing_flap", -11.0, 1.3)
+	state_updated.emit(time_left, max_time, combo, is_gold)
+	return true
+
+
+func recall() -> void:
+	if dispatching:
+		_returning = true
+
+
+func despawn() -> void:
+	guide_mode = false
+	dispatching = false
+	queue_free()
+
+
+func _sync_bounds_from_owner() -> void:
+	if owner_player == null or not is_instance_valid(owner_player):
+		return
+	in_room = bool(owner_player.get("in_room"))
+	var bmin = owner_player.get("bounds_min")
+	var bmax = owner_player.get("bounds_max")
+	if bmin is Vector2 and bmax is Vector2:
+		bounds_min = bmin
+		bounds_max = bmax
+
+
+func _apply_guide_look(dispatch_on: bool) -> void:
+	if not dispatch_on:
+		is_gold = false
+	if _ribbon_mat:
+		_ribbon_mat.set_shader_parameter("core_color", GUIDE_CORE)
+		_ribbon_mat.set_shader_parameter("edge_color", GUIDE_EDGE)
+		_ribbon_mat.set_shader_parameter("intensity", 1.0 if dispatch_on else 0.56)
+		_ribbon_mat.set_shader_parameter("fade_alpha", 0.9 if dispatch_on else 0.55)
+	if _vortex_outer:
+		_vortex_outer.modulate = Color(1.0, 0.93, 0.72, 0.90 if dispatch_on else 0.62)
+	if _vortex_inner:
+		_vortex_inner.modulate = Color(1.0, 0.97, 0.84, 0.88 if dispatch_on else 0.60)
+	if _head_light:
+		_head_light.light_color = GUIDE_LIGHT
+		_head_light.light_energy = 1.8 if dispatch_on else 0.8
+		_head_light.omni_range = 5.6 if dispatch_on else 3.6
+	if _wake_motes_mat:
+		_wake_motes_mat.albedo_color = Color(1.0, 0.94, 0.70, 0.86)
+	for i in _wake_emitters.size():
+		var em := _wake_emitters[i]
+		if em and is_instance_valid(em):
+			# idle: only the soft motes drift; leaves tumble only while she works
+			em.emitting = dispatch_on or i == _wake_emitters.size() - 1
+
+
+func _finish_dispatch() -> void:
+	if not dispatching:
+		return
+	dispatching = false
+	_returning = false
+	_apply_guide_look(false)
+	state_updated.emit(0.0, max_time, combo, false)
+	dispatch_finished.emit(combo, kills)
+
+
+func _guide_process(delta: float) -> void:
+	if owner_player == null or not is_instance_valid(owner_player):
+		return
+	_sync_bounds_from_owner()
+	var pp := owner_player.global_position
+	if _xz_dist(head_pos, pp) > 16.0:
+		# player teleported (room enter / exit): re-join at their shoulder
+		if dispatching:
+			_finish_dispatch()
+		head_pos = pp + Vector3(1.1, 1.55, -2.2)
+		_trail.clear()
+		_trail.append(head_pos)
+	var paused := Dialog.is_open or PauseMenu.is_open
+	if dispatching and not paused:
+		_guide_dispatch_step(delta, pp)
+	elif not paused:
+		_guide_idle_step(delta, pp)
+	_push_trail_point(head_pos)
+	_sync_head_visuals()
+	_rebuild_ribbon_mesh()
+
+
+func _guide_idle_step(delta: float, pp: Vector3) -> void:
+	# v3.5: a separate being — she drifts 1.7–3 m AHEAD of the spirit toward the
+	# goal, a little off to the side, and never sits on top of the player.
+	var anchor := pp + Vector3(1.0, 0.0, -2.2)
+	var beckoning := false
+	if guide_goal != Vector3.INF:
+		var to_goal := Vector3(guide_goal.x - pp.x, 0.0, guide_goal.z - pp.z)
+		var dg := to_goal.length()
+		if dg > 0.7:
+			var lead_dir := to_goal / dg
+			var side_dir := Vector3(-lead_dir.z, 0.0, lead_dir.x)
+			if side_dir.x < 0.0:
+				side_dir = -side_dir
+			var lead := clampf(dg - 0.5, 2.2, GUIDE_LEAD + 0.4)
+			anchor = pp + lead_dir * lead + side_dir * 0.95
+			var vel = owner_player.get("velocity")
+			if vel is Vector3:
+				var v2 := Vector3(vel.x, 0.0, vel.z)
+				if v2.length() > 1.0 and v2.normalized().dot(lead_dir) < -0.35:
+					beckoning = true
+					anchor = pp + lead_dir * 2.0 + side_dir * 0.5
+	_beckon = move_toward(_beckon, 1.0 if beckoning else 0.0, delta * 2.5)
+	var swirl := Vector3(cos(_t * 2.3) * 0.42, 0.0, sin(_t * 2.3) * 0.30)
+	var target := anchor + swirl
+	target.x = clampf(target.x, bounds_min.x - 0.4, bounds_max.x + 0.4)
+	target.z = clampf(target.z, bounds_min.y - 0.4, bounds_max.y + 0.4)
+	target.y = 1.55 + sin(_t * 3.1) * 0.16 + _beckon * 0.25
+	var prev := head_pos
+	head_pos = head_pos.lerp(target, clampf(delta * (3.2 + _beckon * 2.2), 0.0, 1.0))
+	# keep-out: push her back out if the spirit walks into her
+	var sep := Vector3(head_pos.x - pp.x, 0.0, head_pos.z - pp.z)
+	if sep.length() < GUIDE_MIN_SEP:
+		var dir := sep.normalized() if sep.length() > 0.05 else Vector3(0.6, 0.0, -0.8).normalized()
+		var fixed := pp + dir * GUIDE_MIN_SEP
+		head_pos.x = fixed.x
+		head_pos.z = fixed.z
+	# short wake: while idle the old tail reels in behind her instead of lingering
+	var k := clampf(delta * 2.6, 0.0, 1.0)
+	for i in range(1, _trail.size()):
+		_trail[i] = _trail[i].lerp(_trail[i - 1], k)
+	var mv := Vector3(head_pos.x - prev.x, 0.0, head_pos.z - prev.z)
+	if mv.length() > 0.001:
+		velocity_xz = mv.normalized()
+	if _head_light:
+		_head_light.light_energy = 0.8 + _beckon * 0.7 + sin(_t * 4.0) * 0.1
+
+
+func _nearest_guide_target(pp: Vector3) -> Vector3:
+	var best := Vector3.INF
+	var best_d := INF
+	var seek := 14.0 if in_room else GUIDE_SEEK_RADIUS
+	for tpos in _collect_magnet_targets():
+		if _xz_dist(tpos, pp) > seek:
+			continue
+		var d := _xz_dist(tpos, head_pos)
+		if d < best_d:
+			best_d = d
+			best = tpos
+	return best
+
+
+func _guide_dispatch_step(delta: float, pp: Vector3) -> void:
+	_dispatch_t += delta
+	for k in _hit_cds.keys():
+		_hit_cds[k] = float(_hit_cds[k]) - delta
+		if float(_hit_cds[k]) <= 0.0:
+			_hit_cds.erase(k)
+	if hitstop_timer > 0.0:
+		hitstop_timer = maxf(0.0, hitstop_timer - delta)
+		return
+	var dest := Vector3.INF
+	if not _returning and time_left > 0.0:
+		dest = _nearest_guide_target(pp)
+		if dest == Vector3.INF and _dispatch_t > 0.45:
+			_returning = true
+	if time_left <= 0.0:
+		_returning = true
+	if _returning or dest == Vector3.INF:
+		dest = pp + Vector3(1.1, 0.0, -2.0)
+	var to := Vector3(dest.x - head_pos.x, 0.0, dest.z - head_pos.z)
+	if to.length() > 0.05:
+		var cur_ang := atan2(velocity_xz.x, velocity_xz.z)
+		var tgt_ang := atan2(to.x, to.z)
+		var step := clampf(wrapf(tgt_ang - cur_ang, -PI, PI), -12.0 * delta, 12.0 * delta)
+		velocity_xz = Vector3(sin(cur_ang + step), 0.0, cos(cur_ang + step)).normalized()
+	var speed := (7.6 if in_room else 9.6) * (1.15 if _returning else 1.0)
+	head_pos += velocity_xz * minf(speed * delta, to.length() + 0.3)
+	head_pos.x = clampf(head_pos.x, bounds_min.x, bounds_max.x)
+	head_pos.z = clampf(head_pos.z, bounds_min.y, bounds_max.y)
+	head_pos.y = lerpf(head_pos.y, 1.15 + sin(_t * 6.0) * 0.18, clampf(delta * 8.0, 0.0, 1.0))
+	if not _returning:
+		_check_interactions()
+	time_left = maxf(0.0, time_left - delta)
+	state_updated.emit(time_left, max_time, combo, is_gold)
+	if (_returning and to.length() < 1.0) or _dispatch_t > 9.0:
+		_finish_dispatch()

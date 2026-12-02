@@ -333,6 +333,31 @@ static func make_contact_shadow(width_m: float = 0.92) -> MeshInstance3D:
 	return sh
 
 
+## Paper cut-out lean toward the fixed-yaw 44° high camera. An upright card is foreshortened by
+## cos(44°) ≈ 0.72; leaning it back 30° (pivot = feet) shows it at cos(14°) ≈ 0.97 of its height.
+const PAPER_TILT_DEG := 30.0
+
+
+## Poses every 2.5D paper sprite (group "sprites_25d"). Normal camera: billboard off, world yaw 0,
+## leaned back PAPER_TILT_DEG around the feet. Overhead spirit sight: full camera billboard.
+## Called every frame so sprites under rotated/animated parents (doors, wings) stay aligned.
+static func pose_paper_sprites(tree: SceneTree, overhead_on: bool) -> void:
+	var lean := Basis(Vector3.RIGHT, deg_to_rad(-PAPER_TILT_DEG))
+	for n in tree.get_nodes_in_group("sprites_25d"):
+		var spr := n as Sprite3D
+		if spr == null or not is_instance_valid(spr) or not spr.is_inside_tree():
+			continue
+		if overhead_on:
+			if spr.billboard != BaseMaterial3D.BILLBOARD_ENABLED:
+				spr.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+				spr.rotation = Vector3.ZERO
+		else:
+			if spr.billboard != BaseMaterial3D.BILLBOARD_DISABLED:
+				spr.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+			var sc := spr.global_basis.get_scale()
+			spr.global_basis = lean * Basis.from_scale(sc)
+
+
 ## Creates a Node3D holding a cel-lit bottom-pivoted 2.5D Sprite3D + soft warm espresso ground shadow.
 static func make_sprite3d(tex_path: String, frame_size: Vector2, height_m: float = 1.75,
 		fps: float = 5.0, flip_h: bool = false, shadow: bool = true, grounded: bool = true) -> Node3D:

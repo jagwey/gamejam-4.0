@@ -12,6 +12,13 @@ signal completed(memory_id: StringName, redeemed: bool)
 const Stages := preload("res://data/stages.gd")
 const UI := preload("res://scripts/ui/ui_theme.gd")
 const STAGE_ORIGIN := Vector3(140.0, 0.0, 0.0)
+## v3.4.1 per-room tone: shell material saturation/light gain + room sun/fill energy.
+## (esinti_toon multiplies albedo twice, so saturated textures read ~squared; tame them here.)
+const ROOM_TONE := {
+	&"cat": {"sat": 0.62, "gain": 0.74, "sun": 0.84, "fill": 0.58, "sun_white": 0.5},
+	&"letter": {"sat": 0.95, "gain": 0.68, "sun": 0.84, "fill": 0.55},
+	&"call": {"sat": 0.72, "gain": 0.92, "sun": 1.0, "fill": 0.74},
+}
 const LETTER_FRAGMENTS := [
 	"\"Sana bunu yüzüne bakarak söyleyemedim...\"",
 	"\"Pencere kenarında sessizce oturduğunda...\"",
@@ -201,18 +208,20 @@ func _build_base_enclosure(cfg: Dictionary) -> void:
 	# v3.4: real 3D cutaway diorama (no painted Backdrop25D quad)
 	_build_room_shell(active_id)
 
+	var tone: Dictionary = ROOM_TONE.get(active_id, {})
 	var sky_col: Color = cfg.get("mood_tint", Color.WHITE)
+	sky_col = sky_col.lerp(Color.WHITE, float(tone.get("sun_white", 0.0)))
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-48, 22, 0)
 	sun.light_color = sky_col
-	sun.light_energy = 1.08
+	sun.light_energy = float(tone.get("sun", 1.08))
 	sun.shadow_enabled = false
 	_room_root.add_child(sun)
 
 	var fill := OmniLight3D.new()
 	fill.position = Vector3(0.0, 4.5, 2.5)
 	fill.light_color = sky_col.lerp(Color.WHITE, 0.5)
-	fill.light_energy = 0.85
+	fill.light_energy = float(tone.get("fill", 0.85))
 	fill.omni_range = 14.0
 	_room_root.add_child(fill)
 
@@ -303,6 +312,14 @@ const WALL_H := 3.2
 const SIDE_X := 5.35
 
 
+func _apply_tone(m: Material, tone: Dictionary) -> void:
+	var sm := m as ShaderMaterial
+	if sm == null or tone.is_empty():
+		return
+	sm.set_shader_parameter("saturation", float(tone.get("sat", 1.0)))
+	sm.set_shader_parameter("light_gain", float(tone.get("gain", 1.0)))
+
+
 func _rmat(key: String, tex: String, tint: Color, uv: Vector3, ink: float = 0.0) -> Material:
 	return MatLib3D.stylized_mat("room34_" + key, (T3D + tex) if tex != "" else "", tint, uv,
 		0.7, 0.0, Color.BLACK, 0.0, false, ink)
@@ -374,7 +391,7 @@ func _build_room_shell(room_id: StringName) -> void:
 	var base_col := Color(0.30, 0.22, 0.18)
 	match room_id:
 		&"cat":
-			floor_mat = _rmat("cat_floor", "alley_cobble.png", Color(0.96, 0.90, 0.84), Vector3(21, 8, 1))
+			floor_mat = _rmat("cat_floor", "alley_cobble.png", Color(0.90, 0.86, 0.82), Vector3(13, 5, 1))
 			wall_mat = _rmat("cat_wall", "alley_plaster.png", Color(0.94, 0.84, 0.76), Vector3(12, 3.2, 1), 0.013)
 			side_mat = _rmat("cat_side", "alley_plaster.png", Color(0.88, 0.78, 0.72), Vector3(6, 3.2, 1), 0.013)
 			base_col = Color(0.42, 0.33, 0.28)
@@ -388,6 +405,11 @@ func _build_room_shell(room_id: StringName) -> void:
 			wall_mat = _rmat("call_wall", "bar_brick.png", Color(0.90, 0.78, 0.78), Vector3(12, 3.4, 1), 0.013)
 			side_mat = _rmat("call_side", "bar_brick.png", Color(0.80, 0.68, 0.72), Vector3(6, 3.4, 1), 0.013)
 			base_col = Color(0.16, 0.10, 0.12)
+
+	# v3.4.1: calm the toon double-albedo saturation / blown highlights per room
+	var tone: Dictionary = ROOM_TONE.get(room_id, {})
+	for m in [floor_mat, wall_mat, side_mat]:
+		_apply_tone(m, tone)
 
 	# Floor slab (cut edge visible at the front)
 	_rbox(Vector3(ROOM_W, 0.4, 5.6), floor_mat, Vector3(0.0, -0.2, -0.35), 0.014)
@@ -447,7 +469,7 @@ func _build_cat_set() -> void:
 	_rsphere(0.12, _glow_mat("cat_lamp", Color(1.0, 0.78, 0.44), 2.6), Vector3(1.2, 2.72, -2.55))
 	# Shuttered windows
 	for wx in [-2.4, 3.7]:
-		_rbox(Vector3(1.1, 1.2, 0.08), _glow_mat("cat_window", Color(1.0, 0.80, 0.50), 0.9), Vector3(wx, 2.05, -2.68), 0.012)
+		_rbox(Vector3(1.1, 1.2, 0.08), _glow_mat("cat_window", Color(0.98, 0.84, 0.62), 0.5), Vector3(wx, 2.05, -2.68), 0.012)
 		_rbox(Vector3(1.16, 0.06, 0.1), ink, Vector3(wx, 2.05, -2.62), 0.0)
 		_rbox(Vector3(0.06, 1.2, 0.1), ink, Vector3(wx, 2.05, -2.62), 0.0)
 		for sh in [-0.78, 0.78]:
@@ -922,6 +944,27 @@ func inspect_clue(idx: int) -> void:
 	_busy = false
 
 
+## v3.5: next point of interest for the Esinti guide inside this memory.
+func esinti_goal() -> Vector3:
+	if not is_active:
+		return Vector3.INF
+	if in_minigame:
+		match active_mg_kind:
+			&"cat":
+				if mg_has_bowl or mg_bowl_idx >= mg_bowl_spots.size():
+					return mg_cat_pos
+				return mg_bowl_spots[mg_bowl_idx]
+			&"letter":
+				if mg_letter_pieces.is_empty():
+					return Vector3.INF
+				return mg_letter_pieces[0]["pos"]
+			&"call":
+				return mg_phone_pos
+			&"crash":
+				return mg_road_pos if mg_carrying else mg_car_pos
+	return STAGE_ORIGIN + focal_pos
+
+
 func trigger_focal(force_pick: int = -1) -> void:
 	if in_choice or _busy or data == null:
 		return
@@ -1140,7 +1183,7 @@ func _run_minigame() -> void:
 				_room_root.add_child(p3d)
 				mg_letter_pieces.append({"node": p3d, "pos": STAGE_ORIGIN + lp})
 			Audio.play_sfx("paper_flutter")
-			_mg_hint.text = "Mektup parçalarını topla — [Sol Tık / F] Esinti ile süpür! (0 / 6)"
+			_mg_hint.text = "Mektup parçalarını topla — [F / Sol Tık] Esinti'yi çağır, süpürsün! (0 / 6)"
 		&"call":
 			mg_phone_t = 0.0
 			mg_phone_pos = STAGE_ORIGIN + Vector3(3.45, 0.0, -0.25)
@@ -1153,7 +1196,7 @@ func _run_minigame() -> void:
 			ph.position = (mg_phone_pos - STAGE_ORIGIN) + Vector3(0, 1.4, 0)
 			_room_root.add_child(ph)
 			Audio.play_sfx("phone_vibrate")
-			_mg_hint.text = "[Sol Tık / F] Esinti ile kalabalığı açıp [E] ile telefonu tut!"
+			_mg_hint.text = "[F / Sol Tık] Esinti kalabalığı açsın, [E] ile telefonu tut!"
 		&"crash":
 			mg_force_pulls = 0
 			mg_carrying = false
@@ -1198,7 +1241,7 @@ func _tick_minigame(delta: float) -> void:
 				mg_letter_pieces.remove_at(i)
 				mg_letter_collected += 1
 				_mg_bar.value = float(mg_letter_collected) / 6.0
-				_mg_hint.text = "Mektup parçalarını topla — [Sol Tık / F] Esinti ile süpür! (%d / 6)" % mg_letter_collected
+				_mg_hint.text = "Mektup parçalarını topla — [F / Sol Tık] Esinti'yi çağır, süpürsün! (%d / 6)" % mg_letter_collected
 				Audio.play_sfx("paper_flutter", -4.0, 1.15)
 				if mg_letter_collected - 1 < LETTER_FRAGMENTS.size():
 					_show_sub(LETTER_FRAGMENTS[mg_letter_collected - 1])

@@ -10,7 +10,7 @@ Stil kaynağı: `assets/style/hero_master.jpg` (senin çizimin). Claude yalnız 
 ## Öncelik 1 — sadece tasarımcı (AI üretmedi)
 | Dosya | Boyut | Ne |
 |---|---|---|
-| `assets/panels/intro/01-03.png` | 1920×1080 | Uyanış: göz açılışı, boşluk, esinti |
+| `assets/panels/intro/01-06.png` | 1920×1080 | Açılış sineması (v3.5, yoksa kod kompozisyonu): 01 bütün kanatlar · 02 tüyler yolunuyor · 03 düşüş · 04 araf/isimsiz · 05 Esinti gelir · 06 kanatlarını yeniden tasarla |
 | `assets/panels/cat/{01,02,redeem,fail}.png` | 1920×1080 | Kedi anısı sahneleri |
 | `assets/panels/letter/{01,02,redeem,fail}.png` | 1920×1080 | Mektup anısı |
 | `assets/panels/call/{01,02,redeem,fail}.png` | 1920×1080 | Telefon anısı |

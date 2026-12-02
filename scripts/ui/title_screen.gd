@@ -311,7 +311,7 @@ func _build_menu() -> void:
 	quit_button.pressed.connect(func(): get_tree().quit())
 
 	_hint_lbl = Label.new()
-	_hint_lbl.text = "WASD: Yürü   ·   E: Etkileşim   ·   Sol Tık / F: Esinti   ·   TAB / Sağ Tık: Ruh Görüşü"
+	_hint_lbl.text = "WASD: Yürü   ·   E: Etkileşim   ·   F / Sol Tık: Esinti'yi Çağır   ·   TAB / Sağ Tık: Ruh Görüşü"
 	_hint_lbl.anchor_left = 0.5
 	_hint_lbl.anchor_right = 0.5
 	_hint_lbl.anchor_top = 1.0

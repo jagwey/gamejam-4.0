@@ -616,12 +616,12 @@ func trigger_archangel_dialogue(player: Node3D) -> void:
 	if a2 == 0:
 		await Dialog.play(PackedStringArray([
 			"Yüzleşen her ruh yolunu görür. İstediğinde TAB veya Sağ Tık ile havadan bak; sarı ve mavi ruhlar sana iz göstersin.",
-			"Gölgeler yolunu kestiğinde Sol Tık veya F ile Esinti'ye dönüş; sönük fenerleri ve ruh kıvılcımlarını uyandır.",
+			"Kanatların kırık, uçamazsın. Ama yanındaki sarı esinti seni bekliyor: F ya da Sol Tık ile çağır; gölgeleri savursun, sönük fenerleri uyandırsın.",
 		]), "Baş Melek")
 	else:
 		await Dialog.play(PackedStringArray([
 			"Kanatlar yalnızca seçimin ağırlığıyla örülür. İhtiyaç duyduğunda TAB veya Sağ Tık ile yukarıdan bak; ruhlar seni bekliyor.",
-			"Gölgeler yolunu kestiğinde Sol Tık veya F ile Esinti'ye dönüş; sönük fenerleri ve ruh kıvılcımlarını uyandır.",
+			"Kanatların kırık, uçamazsın. Ama yanındaki sarı esinti seni bekliyor: F ya da Sol Tık ile çağır; gölgeleri savursun, sönük fenerleri uyandırsın.",
 		]), "Baş Melek")
 
 	angel_talked = true

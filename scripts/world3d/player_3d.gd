@@ -7,7 +7,7 @@ extends CharacterBody3D
 ##   - Team's 4 hand-drawn expressions projected as a face decal on the head (hero_face_*.png)
 ##   - Anti-climb flat-bottom CylinderShape3D + FLOATING motion mode clamped to Y = 0
 ##   - High ~44° 3/4 top-down camera (GTA / Hades) in corridor AND rooms + automatic occluder cutaway
-##   - Controllable 3D Esinti Wind Form with manual release (LMB / F / Space / RMB)
+##   - v3.5: broken wings (no flight); Esinti is a separate guide entity called with F / LMB / E
 
 signal attacked
 signal overhead_changed(active: bool)
@@ -24,7 +24,7 @@ const EXPR_TEXTURES := {
 	&"peek": "res://assets/art/hero_face_peek.png",
 }
 const CORRIDOR_HEIGHT_M := 2.42
-const ROOM_HEIGHT_M := 2.42
+const ROOM_HEIGHT_M := 2.25  # v3.4.1: spirit ~7% smaller in rooms so paper NPCs read in proportion
 
 const INK := Color(0.141, 0.094, 0.086, 1.0) # #241816 espresso ink
 const SKIN := Color(0.93, 0.78, 0.69)
@@ -64,6 +64,9 @@ var room_origin := Vector3.ZERO
 var overhead_toggled := false
 var overhead_active := false
 var camera_override := false
+## v3.5: tall NPC to keep in frame (Archangel); Vector3.INF = none.
+var camera_focus := Vector3.INF
+var _focus_w := 0.0
 var bounds_min := Vector2(-4.35, -85.5)
 var bounds_max := Vector2(4.35, 5.5)
 
@@ -71,6 +74,7 @@ var current_expression: StringName = &"neutral"
 var base_expression: StringName = &"neutral"
 var wind_active := false
 var active_wind: WindGust3D
+var esinti: WindGust3D
 
 var _lock_count := 0
 var _t := 0.0
@@ -303,6 +307,7 @@ func _build_spirit_visual() -> void:
 		spike.radial_segments = 6
 		_part(head_pivot, spike, hair_m, Vector3(spec[0], spec[1], spec[2]), Vector3(spec[3], 0.0, spec[4]))
 
+	_build_broken_wings()
 	visual_root.add_child(MatLib3D.make_contact_shadow(0.95))
 
 
@@ -389,6 +394,7 @@ func play_door_peek(active: bool) -> void:
 
 func _on_memory_resolved(_id: StringName, _redeemed: bool) -> void:
 	sync_moral_state()
+	sync_wing_repair()
 
 
 func sync_moral_state() -> void:
@@ -456,17 +462,34 @@ static func _orbit_offset(pitch_deg: float, dist: float) -> Vector3:
 
 
 func _room_anchor() -> Vector3:
-	var anchor := global_position.lerp(active_wind.head_pos, 0.45) if (wind_active and is_instance_valid(active_wind)) else global_position
+	var anchor := global_position
 	# Follow the spirit loosely so the whole room stays framed (GTA/Hades high 3/4).
 	var lx := clampf((anchor.x - room_origin.x) * 0.55, -2.6, 2.6)
 	var lz := clampf((anchor.z - room_origin.z) * 0.45, -1.2, 0.8)
 	return room_origin + Vector3(lx, CAM_LOOK_H, lz - 0.35)
 
 
+## v3.5: framing weight (0..1) toward a tall NPC ahead (set by main via camera_focus),
+## so the Archangel stays fully in frame below the objective banner.
+func _focus_weight() -> float:
+	if camera_focus == Vector3.INF:
+		return 0.0
+	var ahead := global_position.z - camera_focus.z
+	if ahead < 0.8:
+		return 0.0
+	return clampf((11.5 - ahead) / 4.0, 0.0, 1.0) * clampf((ahead - 0.8) / 1.6, 0.0, 1.0)
+
+
 func _corridor_targets(blend: float) -> Array:
-	var track := global_position.lerp(active_wind.head_pos, 0.45) if (wind_active and is_instance_valid(active_wind)) else global_position
+	var track := global_position
 	var look := Vector3(track.x * 0.35, CAM_LOOK_H, track.z - 0.6)
-	var off_n := _orbit_offset(CAM_PITCH_DEG, CAM_DIST_CORRIDOR)
+	var dist := CAM_DIST_CORRIDOR
+	var w := _focus_weight()
+	if w > 0.0:
+		var mid := Vector3((track.x + camera_focus.x) * 0.5 * 0.35, 1.6, lerpf(track.z, camera_focus.z, 0.58))
+		look = look.lerp(mid, w)
+		dist = lerpf(dist, 14.0, w)
+	var off_n := _orbit_offset(CAM_PITCH_DEG, dist)
 	var off_o := _orbit_offset(CAM_OVERHEAD_PITCH_DEG, CAM_DIST_OVERHEAD)
 	return [look + off_n.lerp(off_o, blend), look]
 
@@ -511,6 +534,9 @@ func _update_cutaway() -> void:
 		var hide_it := np.z > pz + margin and np.z < cam_z + 2.0
 		if overhead_active and not in_room and n3.has_meta("overhead_hide"):
 			hide_it = true
+		# v3.5: while framing the Archangel, cut away the arch beams in front of her too
+		if _focus_w > 0.3 and not in_room and camera_focus != Vector3.INF and np.z > camera_focus.z - 1.6 and np.z < pz:
+			hide_it = true
 		n3.visible = not hide_it
 
 
@@ -543,19 +569,25 @@ func add_spirit_wisp(is_gold: bool) -> Node3D:
 func attach_heaven_wings() -> void:
 	if _wings_node and is_instance_valid(_wings_node):
 		return
+	if wings_root:
+		wings_root.visible = false  # the broken wings give way to the full pair
 	var w_path := "res://assets/player/wings_open.png"
 	if ResourceLoader.exists(w_path):
 		_wings_node = MatLib3D.make_sprite3d(w_path, Vector2(768, 512), 2.8, 5.0, false, false)
 		_wings_node.name = "Wings"
 		_wings_node.position = Vector3(0.0, 0.75, -0.25)
 		add_child(_wings_node)
+		# the mended pair unfurls out of the broken stubs
+		_wings_node.scale = Vector3(0.18, 0.12, 0.18)
+		_wings_node.create_tween().tween_property(_wings_node, "scale", Vector3.ONE, 0.75) \
+			.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_echo():
 		return
 	if wind_active and _wind_launch_grace <= 0.0 and not Dialog.is_open and not PauseMenu.is_open and not is_locked():
-		if event.is_action_pressed("attack") or event.is_action_pressed("skip_dialog") or (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT):
+		if event.is_action_pressed("attack"):
 			get_viewport().set_input_as_handled()
 			release_wind()
 			return
@@ -586,7 +618,7 @@ func _physics_process(delta: float) -> void:
 	_sync_overhead_state()
 
 	var move_2d := Vector2.ZERO
-	if not is_locked() and not Dialog.is_open and not PauseMenu.is_open and not wind_active:
+	if not is_locked() and not Dialog.is_open and not PauseMenu.is_open:
 		move_2d = Input.get_vector("move_left", "move_right", "move_up", "move_down")
 
 	var desired := Vector3(move_2d.x, 0.0, move_2d.y) * BASE_SPEED * speed_mult
@@ -614,7 +646,7 @@ func _animate_spirit(delta: float, move_2d: Vector2) -> void:
 		elif move_2d.x > 0.1:
 			facing = 1
 
-	var moving := move_2d.length() > 0.12 and not is_locked() and not wind_active and not _is_peeking
+	var moving := move_2d.length() > 0.12 and not is_locked() and not _is_peeking
 	if _dust:
 		_dust.emitting = moving
 	if moving and _glide_sfx_cd <= 0.0:
@@ -658,6 +690,7 @@ func _animate_spirit(delta: float, move_2d: Vector2) -> void:
 		arm.rotation.x = swing
 		arm.rotation.z = sgn * (0.06 + breath)
 
+	_animate_wings(delta)
 	if tail_mat:
 		tail_mat.set_shader_parameter("lean", _cur_lean)
 		tail_mat.set_shader_parameter("sway", 1.0 + _cur_lean * 1.35 + absf(sin(_t * 1.8)) * 0.12)
@@ -704,9 +737,8 @@ func _update_camera(delta: float) -> void:
 
 	_overhead_blend = lerpf(_overhead_blend, 1.0 if overhead_active else 0.0, clampf(delta * 5.5, 0.0, 1.0))
 	var tg := _corridor_targets(_overhead_blend)
-	var target_fov := lerpf(46.0, 50.0, _overhead_blend) + _fov_kick
-	if wind_active:
-		target_fov += 2.0
+	_focus_w = lerpf(_focus_w, _focus_weight(), clampf(delta * 3.0, 0.0, 1.0))
+	var target_fov := lerpf(lerpf(46.0, 52.0, _focus_w), 50.0, _overhead_blend) + _fov_kick
 	_cam_pos = _cam_pos.lerp(tg[0], clampf(delta * 8.2, 0.0, 1.0))
 	_cam_look = _cam_look.lerp(tg[1], clampf(delta * 9.5, 0.0, 1.0))
 	camera.global_position = _cam_pos + shake_off
@@ -715,27 +747,44 @@ func _update_camera(delta: float) -> void:
 	camera.fov = target_fov
 
 
+## v3.5: the player no longer turns into wind. Esinti is a separate guide
+## entity (WindGust3D in guide mode); calling her sends her out to work.
 func attack() -> void:
+	call_esinti()
+
+
+func spawn_esinti() -> WindGust3D:
+	if esinti and is_instance_valid(esinti):
+		return esinti
+	var host := get_parent() if get_parent() else self
+	esinti = WindGust3D.new()
+	esinti.name = "EsintiGuide"
+	host.add_child(esinti)
+	esinti.start_guide(self)
+	esinti.state_updated.connect(_on_wind_state_updated)
+	esinti.dispatch_finished.connect(_on_wind_finished)
+	return esinti
+
+
+func set_esinti_goal(goal: Vector3) -> void:
+	if esinti and is_instance_valid(esinti):
+		esinti.guide_goal = goal
+
+
+func call_esinti() -> void:
 	if wind_active or _wind_cd > 0.0 or is_locked() or Dialog.is_open or PauseMenu.is_open:
+		return
+	if esinti == null or not is_instance_valid(esinti):
+		spawn_esinti()
+	if not esinti.dispatch():
 		return
 	if _is_peeking:
 		play_door_peek(false)
 	_attack_timer = 0.34
-	_fov_kick = 2.4
+	_fov_kick = 1.2
 	_wind_launch_grace = 0.18
 	wind_active = true
-	set_expression(&"angry", 0.0)
-	_set_body_param(&"ghost", 1.0)
-	if _dust:
-		_dust.emitting = false
-
-	active_wind = WindGust3D.new()
-	var container := get_parent() if get_parent() else self
-	container.add_child(active_wind)
-	active_wind.state_updated.connect(_on_wind_state_updated)
-	active_wind.finished.connect(_on_wind_finished)
-	active_wind.launch(self, in_room, bounds_min, bounds_max)
-
+	active_wind = esinti
 	attacked.emit()
 	wind_started.emit()
 
@@ -751,12 +800,12 @@ func release_wind() -> void:
 func cancel_wind() -> void:
 	if active_wind and is_instance_valid(active_wind):
 		active_wind.end_wind()
-	else:
-		_cleanup_wind_state(0.0)
+	_cleanup_wind_state(0.0)
 
 
 func _on_wind_state_updated(tl: float, mt: float, combo: int, gold: bool) -> void:
-	wind_hud_updated.emit(true, tl, mt, combo, gold)
+	if wind_active:
+		wind_hud_updated.emit(true, tl, mt, combo, gold)
 
 
 func _on_wind_finished(_hits: int, _kills: int) -> void:
@@ -770,8 +819,151 @@ func _cleanup_wind_state(cd: float) -> void:
 	active_wind = null
 	_wind_cd = cd
 	_wind_launch_grace = 0.0
-	_set_body_param(&"ghost", 0.0)
-	if not Dialog.is_open and not _is_peeking:
-		reset_expression()
 	wind_hud_updated.emit(false, 0.0, 1.0, 0, false)
 	wind_ended.emit()
+
+
+# ---------------------------------------------------------------- v3.5 broken wings
+## Small, drooping, plucked wings on the spirit's back. The left one has a
+## broken bone (sharp kink + splinter) and most feathers missing; the right one
+## is plucked thin. Each memory feather (HUD 0/4) mends them one small step;
+## the heaven ending swaps them for the full wings_open artwork.
+const WING_FEATHER := Color(0.62, 0.58, 0.52)
+const WING_FEATHER_DIM := Color(0.47, 0.43, 0.39)
+const WING_BONE := Color(0.70, 0.66, 0.59)
+const WING_PRIMARIES := 6
+
+var wings_root: Node3D
+var _wing_roots: Array[Node3D] = []
+var _wing_elbows: Array[Node3D] = []
+var _wing_primaries: Array = [[], []]
+var _wing_secondaries: Array = [[], []]
+var _wing_stage := -1
+var _wing_twitch_cd := 2.5
+var _wing_flutter := 0.0
+var _wing_droop := [36.0, 26.0]
+var _wing_kink := [70.0, 22.0]
+
+
+func _build_broken_wings() -> void:
+	wings_root = Node3D.new()
+	wings_root.name = "BrokenWings"
+	wings_root.scale = Vector3.ONE * 1.15
+	body_pivot.add_child(wings_root)
+	var feather_m := _hero_part_mat(WING_FEATHER, false, 0.028)
+	var dim_m := _hero_part_mat(WING_FEATHER_DIM, false, 0.028)
+	var bone_m := _hero_part_mat(WING_BONE, false, 0.030)
+
+	var bone := CapsuleMesh.new()
+	bone.radius = 0.034
+	bone.height = 0.42
+	var fore := CapsuleMesh.new()
+	fore.radius = 0.03
+	fore.height = 0.40
+	var covert := SphereMesh.new()
+	covert.radius = 0.2
+	covert.height = 0.4
+	var feather := SphereMesh.new()
+	feather.radius = 0.055
+	feather.height = 0.5
+	feather.radial_segments = 10
+	feather.rings = 6
+	var short_feather := SphereMesh.new()
+	short_feather.radius = 0.05
+	short_feather.height = 0.34
+	short_feather.radial_segments = 10
+	short_feather.rings = 6
+
+	for side in 2:
+		var sx := -1.0 if side == 0 else 1.0   # side 0 = left = broken wing
+		var root := Node3D.new()
+		root.name = "WingRoot_%d" % side
+		root.position = Vector3(0.11 * sx, 1.36, -0.19)
+		root.rotation_degrees = Vector3(0.0, 14.0 * sx, 0.0)
+		wings_root.add_child(root)
+		_wing_roots.append(root)
+		# upper bone + soft covert fluff
+		_part(root, bone, bone_m, Vector3(0.2 * sx, 0.0, 0.0), Vector3(0.0, 0.0, 90.0))
+		_part(root, covert, feather_m, Vector3(0.21 * sx, -0.07, 0.0), Vector3.ZERO, Vector3(1.15, 0.5, 0.22))
+		var secs: Array = []
+		for j in 3:
+			var f := _part(root, short_feather, dim_m if j == 1 else feather_m,
+				Vector3((0.10 + 0.12 * float(j)) * sx, -0.22, -0.01 * float(j)),
+				Vector3(0.0, 0.0, sx * (6.0 - 7.0 * float(j))), Vector3(1.0, 1.0, 0.32))
+			secs.append(f)
+		_wing_secondaries[side] = secs
+		# elbow + forearm (the left one is snapped)
+		var elbow := Node3D.new()
+		elbow.name = "WingElbow_%d" % side
+		elbow.position = Vector3(0.41 * sx, 0.0, 0.0)
+		root.add_child(elbow)
+		_wing_elbows.append(elbow)
+		_part(elbow, fore, bone_m, Vector3(0.19 * sx, 0.0, 0.0), Vector3(0.0, 0.0, 90.0))
+		if side == 0:
+			var splinter := CylinderMesh.new()
+			splinter.top_radius = 0.0
+			splinter.bottom_radius = 0.026
+			splinter.height = 0.13
+			splinter.radial_segments = 5
+			_part(elbow, splinter, bone_m, Vector3(0.02 * sx, 0.07, 0.0), Vector3(0.0, 0.0, -sx * 38.0)).name = "BrokenBone"
+		var prims: Array = []
+		for k in WING_PRIMARIES:
+			var t := float(k) / float(WING_PRIMARIES - 1)
+			var f2 := _part(elbow, feather, dim_m if (k % 3 == 1) else feather_m,
+				Vector3((0.03 + 0.34 * t) * sx, -0.26 - 0.05 * t, -0.012 * float(k)),
+				Vector3(0.0, 0.0, sx * (12.0 - 26.0 * t)), Vector3(1.0, 1.0 + 0.25 * t, 0.3))
+			prims.append(f2)
+		_wing_primaries[side] = prims
+	for mi in wings_root.find_children("*", "MeshInstance3D", true, false):
+		(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	sync_wing_repair()
+
+
+## Feathers collected (0..4) mend the wings one small step: more feathers grow
+## back, the droop lifts, and the broken bone slowly straightens.
+func sync_wing_repair() -> void:
+	if wings_root == null:
+		return
+	var results = GameState.get("memory_results")
+	var stage := clampi(results.size() if results is Dictionary else 0, 0, 4)
+	if stage == _wing_stage:
+		return
+	var first := _wing_stage < 0
+	_wing_stage = stage
+	_wing_droop = [36.0 - 5.0 * stage, 26.0 - 4.5 * stage]
+	_wing_kink = [70.0 - 11.0 * stage, 22.0 - 4.0 * stage]
+	var base_vis := [2, 3]
+	for side in 2:
+		var prims: Array = _wing_primaries[side]
+		var show := mini(prims.size(), int(base_vis[side]) + stage)
+		# plucked gaps: keep the outermost feathers first, regrow the inner ones
+		for k in prims.size():
+			var idx := prims.size() - 1 - k
+			(prims[idx] as Node3D).visible = k < show
+		var secs: Array = _wing_secondaries[side]
+		for j in secs.size():
+			(secs[j] as Node3D).visible = j < (1 + side + stage)
+	if not first:
+		_wing_flutter = 1.0
+
+
+func _animate_wings(delta: float) -> void:
+	if wings_root == null or not wings_root.visible:
+		return
+	_wing_twitch_cd -= delta
+	if _wing_twitch_cd <= 0.0:
+		_wing_twitch_cd = randf_range(2.4, 4.8)
+		_wing_flutter = 1.0
+	_wing_flutter = maxf(0.0, _wing_flutter - delta / 0.55)
+	# a weak, helpless twitch: a couple of fast flicks that never lift the spirit
+	var flick := sin(_t * 34.0) * 9.0 * _wing_flutter
+	var sway := sin(_t * 1.6) * 2.0
+	for side in _wing_roots.size():
+		var sx := -1.0 if side == 0 else 1.0
+		var weak := 0.55 if side == 0 else 1.0
+		var root := _wing_roots[side]
+		var droop := float(_wing_droop[side]) + _cur_lean * 6.0 - (flick * weak) - sway
+		root.rotation_degrees.z = -sx * droop
+		root.rotation_degrees.x = -flick * 0.6 * weak
+		var elbow := _wing_elbows[side]
+		elbow.rotation_degrees.z = -sx * (float(_wing_kink[side]) + sin(_t * 2.2 + float(side)) * 2.5 - flick * 0.4 * weak)

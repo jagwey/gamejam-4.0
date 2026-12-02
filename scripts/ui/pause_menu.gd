@@ -85,7 +85,7 @@ func _build() -> void:
 	vbox.add_child(_fullscreen_btn)
 
 	var controls := Label.new()
-	controls.text = "WASD: Yürü   ·   E: Etkileşim   ·   TAB / Sağ Tık: Ruh Görüşü\nSol Tık / F: Esinti Formu   ·   Space / Sol Tık: Rüzgârı Bırak"
+	controls.text = "WASD: Yürü   ·   E: Etkileşim   ·   TAB / Sağ Tık: Ruh Görüşü\nF / Sol Tık: Esinti'yi Çağır   ·   tekrar bas: Geri Çağır"
 	controls.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	controls.add_theme_font_override("font", UI.vt323())
 	controls.add_theme_font_size_override("font_size", 26)

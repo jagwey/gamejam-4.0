@@ -1,6 +1,8 @@
 # PLAN v2 — "Esinti" sunum sürümü
 
 Sorun (v1): grafikler düz şekil, oyun ~20 sn. Hedef: **10–12 dk**, resimli/animasyonlu hikâye, sunuma hazır.
+> **v3.5 tema mantığı: kırık kanat/araf, ayrı Esinti.** Kahraman kırık kanatlarla arafa düşer (açılış 6 panel); her anı tüyü kanadı bir adım onarır, cennet sonunda kanatlar açılır. Esinti oyuncunun formu değil, önden yol gösteren ayrı sarı/beyaz rüzgâr varlığıdır.
+
 Kaynak hikâye: `docs/STORY.md` (değişmez). Bu dosya tasarım + görsel listesi (asset manifest). Kod ve görsel ajanları bu listeye göre paralel çalışır; dosya adı = sözleşme.
 
 ## 1. Süre bütçesi (~11 dk)

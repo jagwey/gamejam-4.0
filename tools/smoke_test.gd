@@ -247,6 +247,9 @@ func _run() -> void:
 	await _frames(4)
 	_check(main.prologue.layer >= 16, "prologue: layer >= 16 (never occluded by black fade)")
 	_check(main.prologue.is_playing, "prologue: Undertale intro started")
+	_check(main.prologue.PANELS.size() == 6, "prologue: 6 opening panels")
+	_check(main.player.wings_root != null and main.player.wings_root.get_child_count() == 2, "wings: broken wing pair on the hero")
+	_check(main.player._wing_stage == 0, "wings: stage 0 before any memory")
 
 	var guard := 0
 	while not intro_done[0] and guard < 1500:
@@ -307,11 +310,14 @@ func _run() -> void:
 	await _frames(3)
 	_check(not get_nodes_in_group("ghosts").is_empty(), "corridor: early tutorial ghost spawned after Archangel")
 
-	# ---- Controllable 3D Esinti Wind Form + Lantern + Spirit-Sight Spark test
-	main.player.attack()
+	# ---- v3.5: Esinti is a separate guide entity (no player wind form) + Lantern + Spark test
+	_check(main.player.esinti != null and is_instance_valid(main.player.esinti) and main.player.esinti.guide_mode, "esinti: separate guide entity present in corridor")
+	await _frames(3)
+	_check(main.player.esinti.guide_goal != Vector3.INF, "esinti: guide has a next objective to lead toward")
+	main.player.call_esinti()
 	await _frames(2)
-	_check(main.player.wind_active and main.player.active_wind != null, "wind: 3D Esinti Wind Form launched")
-	_check(main.player.current_expression == &"angry", "wind: hero shows determined expression")
+	_check(main.player.wind_active and main.player.active_wind == main.player.esinti and main.player.esinti.dispatching, "esinti: called with F and dispatched")
+	_check(not main.player.is_locked() and main.player.visual_root.visible, "esinti: spirit stays itself & free to walk (no wind form)")
 	var lanterns := get_nodes_in_group("wind_lanterns")
 	_check(not lanterns.is_empty(), "corridor: wind-ignitable lanterns present")
 	if not lanterns.is_empty():
@@ -330,8 +336,10 @@ func _run() -> void:
 		main.player.active_wind.sweep_to(tg.global_position)
 		_check(main.player.active_wind.combo >= 1, "wind: combo incremented on ghost pass-through")
 	main.player.release_wind()
-	await _frames(3)
-	_check(not main.player.wind_active, "wind: manually released cleanly and restored player")
+	var back_deadline := Time.get_ticks_msec() + 4000
+	while main.player.wind_active and Time.get_ticks_msec() < back_deadline:
+		await process_frame
+	_check(not main.player.wind_active and not main.player.esinti.dispatching, "esinti: recalled and returned to the spirit")
 	main.clear_all()
 
 	# ---- Door 1: Cat (True 3D Diorama check + Cinematic + Inspect Clue + Redeem + Borek Bowl)
@@ -346,7 +354,7 @@ func _run() -> void:
 	await _resolve_room(main, dialog, 0, true)
 	_check(game_state.memory_results.get(&"cat", false) == true, "memory 1 (cat): redeemed")
 
-	# ---- 3D Wind Form 2-pass Ghost dispel test + Echo 2 & 3
+	# ---- Esinti 2-pass Ghost dispel test + Echo 2 & 3
 	var ghost_deadline := Time.get_ticks_msec() + 3500
 	while get_nodes_in_group("ghosts").is_empty() and Time.get_ticks_msec() < ghost_deadline:
 		await create_timer(0.05).timeout
@@ -400,6 +408,7 @@ func _run() -> void:
 	_check(crash_stage != null and crash_stage.get_node_or_null("Backdrop25D") == null, "room crash: zero Backdrop25D (true 3D diorama)")
 	await _resolve_room(main, dialog, 1, false)
 	_check(game_state.memory_results.get(&"crash", true) == false, "memory 4 (crash): failed cleanly")
+	_check(main.player._wing_stage == 4, "wings: mended a step per memory feather (stage 4)")
 	main.clear_all()
 
 	_check(game_state.yellow_count == 2 and game_state.black_count == 2, "counts: 2 yellow / 2 black")

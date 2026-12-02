@@ -65,6 +65,7 @@ func _ready() -> void:
 	_build_environment()
 	_build_world()
 	_build_ui()
+	player.spawn_esinti()
 	if not GameState.memory_resolved.is_connected(_on_memory_resolved_world):
 		GameState.memory_resolved.connect(_on_memory_resolved_world)
 	_update_world_morality()
@@ -170,10 +171,7 @@ func _build_world() -> void:
 
 
 func _sync_sprite_billboards(overhead_on: bool) -> void:
-	var mode := BaseMaterial3D.BILLBOARD_ENABLED if overhead_on else BaseMaterial3D.BILLBOARD_FIXED_Y
-	for spr in get_tree().get_nodes_in_group("sprites_25d"):
-		if spr is Sprite3D and is_instance_valid(spr):
-			spr.billboard = mode
+	MatLib3D.pose_paper_sprites(get_tree(), overhead_on)
 
 
 func _build_echoes() -> void:
@@ -302,6 +300,8 @@ func _process(delta: float) -> void:
 	_t += delta
 	_barrier_cd = maxf(0.0, _barrier_cd - delta)
 	_tick_ghosts(delta)
+	_sync_sprite_billboards(player.overhead_active)
+	_update_esinti_goal()
 
 	MatLib3D.animate_spirit_orbs(get_tree(), _t)
 	for orb in get_tree().get_nodes_in_group("spirit_orbs"):
@@ -397,6 +397,30 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			e.interact_now(player)
 			return
+
+	# v3.5: nothing to talk to here -> E calls Esinti (same as F / Sol Tık)
+	get_viewport().set_input_as_handled()
+	player.call_esinti()
+
+
+## v3.5: where the Esinti guide should lead the spirit next.
+func _update_esinti_goal() -> void:
+	if player == null or not is_instance_valid(player):
+		return
+	var goal := Vector3.INF
+	if room and room.is_active:
+		goal = room.esinti_goal()
+	elif not corridor.angel_talked:
+		goal = corridor.angel_pos + Vector3(0.0, 0.0, 2.2)
+	else:
+		for d in doors:
+			if not d.resolved:
+				goal = d.interact_pos()
+				break
+		if goal == Vector3.INF:
+			goal = Vector3(0.0, 0.0, END_Z) if mirror_pool.triggered else mirror_pool.global_position
+	player.set_esinti_goal(goal)
+	player.camera_focus = corridor.angel_pos if (not corridor.angel_talked and not (room and room.is_active)) else Vector3.INF
 
 
 ## Opens a 3D door with 4-beat peek choreography, plays MemoryIntroCinematic, and loads the 2.5D Memory Room.

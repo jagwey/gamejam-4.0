@@ -9,8 +9,8 @@ extends Control
 ##   Bottom-left: Translucent parchment pill with VT323 controls legend
 
 const UI := preload("res://scripts/ui/ui_theme.gd")
-const DEFAULT_CONTROLS := "WASD: Yürü  ·  E: Etkileşim  ·  Sol Tık / F: Esinti  ·  TAB / Sağ Tık: Ruh Görüşü"
-const WIND_CONTROLS := "ESİNTİ AKTİF — Fare / WASD: Yönlendir  ·  Sol Tık / F / Space: Rüzgârı Bırak"
+const DEFAULT_CONTROLS := "WASD: Yürü  ·  E: Etkileşim  ·  F / Sol Tık: Esinti'yi Çağır  ·  TAB / Sağ Tık: Ruh Görüşü"
+const WIND_CONTROLS := "ESİNTİ YOLDA — Sen yürümeye devam et  ·  F / Sol Tık: Geri Çağır"
 
 const FEATHER_EMPTY := "res://assets/ui/feather_empty.png"
 const FEATHER_GOLD := "res://assets/ui/feather_gold.png"
@@ -185,7 +185,7 @@ func _build() -> void:
 	_wind_panel.add_child(_wind_box)
 
 	_wind_lbl = Label.new()
-	_wind_lbl.text = "Esinti Formu"
+	_wind_lbl.text = "Esinti Yolda"
 	_wind_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_wind_lbl.add_theme_font_override("font", UI.vt323())
 	_wind_lbl.add_theme_font_size_override("font_size", 24)
@@ -405,7 +405,7 @@ func set_wind_status(active: bool, time_left: float, max_time: float, combo: int
 		return
 	_wind_panel.visible = active
 	if active:
-		var prefix := "Altın Esinti" if is_gold else "Esinti Formu"
+		var prefix := "Altın Esinti" if is_gold else "Esinti Yolda"
 		_wind_lbl.text = ("%s · Kombo x%d" % [prefix, combo]) if combo > 0 else prefix
 		var txt_col := UI.GOLD_INK if is_gold else Color(0.145, 0.275, 0.420)
 		var bar_col := Color(0.92, 0.72, 0.24, 0.96) if is_gold else Color(0.28, 0.68, 0.88, 0.96)
