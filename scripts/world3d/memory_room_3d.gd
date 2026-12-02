@@ -100,7 +100,7 @@ const SHADE_SCATTER_T := 4.5
 const SHADE_BOUNDS_MIN := Vector2(-4.6, -2.1)
 const SHADE_BOUNDS_MAX := Vector2(4.6, 1.5)
 var room_deaths := 0
-## v3.6 (STORY.md): at 37, letting the moment slip into the void shows "BENCİLSİN" instead of the events.
+## v3.6.1 (STORY.md): at 37, pressing SPACE ("boşluk") to pass her by shows "BENCİLSİN" instead of the events.
 const SELFISH_PICK := 99
 var selfish_shown := false
 var selfish_layer: CanvasLayer
@@ -1009,9 +1009,15 @@ func trigger_focal(force_pick: int = -1) -> void:
 		pick = opts.size() - 1
 		selfish = active_id == &"crash"
 	elif pick < 0:
-		var tlimit := 7.0 if active_id == &"crash" else 0.0
-		pick = await Dialog.ask_choice("Bu anda ne yapacaksın?", opts, "Ruh", tlimit, moods)
-		selfish = active_id == &"crash" and Dialog.last_choice_timed_out
+		# v3.6.1 (STORY.md): at 37 the choice is E = save her, SPACE = step past her into the
+		# void. No timer: the box simply waits (nothing can soft-lock), like the other memories.
+		var key_picks := {}
+		if active_id == &"crash":
+			key_picks = {"interact": 0, "skip_dialog": opts.size() - 1}
+		pick = await Dialog.ask_choice("Bu anda ne yapacaksın?", opts, "Ruh", 0.0, moods, key_picks)
+	# Passing her by (SPACE, or clicking the same option) shows "BENCİLSİN" instead of the events.
+	if active_id == &"crash" and pick == opts.size() - 1:
+		selfish = true
 
 	if active_id == &"cat" and pick == 1:
 		Dialog.set_hero_mood(&"sad", true)
@@ -1134,8 +1140,8 @@ func _options_for(id: StringName) -> Array:
 			]
 		&"crash":
 			return [
-				"Arabaya koş, kapıyı zorlayıp onu çıkar",
-				"Korkuyla donup kal",
+				"[E] Arabaya koş, kapıyı zorlayıp onu çıkar",
+				"[SPACE] Geç, onu orada bırak",
 			]
 	return ["Müdahale et", "Seyirci kal"]
 

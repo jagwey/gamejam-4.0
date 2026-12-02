@@ -103,6 +103,10 @@ var _choice_time_left := 0.0
 var _choice_time_total := 0.0
 ## v3.6: true when the last timed choice ran out (player froze / clicked into the void).
 var last_choice_timed_out := false
+## v3.6.1: optional direct key → option map for a choice (e.g. {"interact": 0, "skip_dialog": 1}).
+## Mapped keys ignore the first KEY_PICK_GRACE s so a SPACE mashed through the lines above can't pick.
+const KEY_PICK_GRACE := 0.6
+var _choice_key_picks: Dictionary = {}
 var _choice_elapsed := 0.0
 var _selected_choice := 0
 
@@ -344,7 +348,7 @@ func play(lines: PackedStringArray, speaker: String = "") -> void:
 	await finished
 
 
-func ask_choice(question: String, options: Array, speaker: String = "", time_limit: float = 0.0, option_moods: Array = []) -> int:
+func ask_choice(question: String, options: Array, speaker: String = "", time_limit: float = 0.0, option_moods: Array = [], key_picks: Dictionary = {}) -> int:
 	if is_open:
 		await finished
 	if options.is_empty():
@@ -369,6 +373,7 @@ func ask_choice(question: String, options: Array, speaker: String = "", time_lim
 	_animate_box_open()
 
 	last_choice_timed_out = false
+	_choice_key_picks = key_picks.duplicate()
 	_choice_time_total = time_limit
 	_choice_time_left = time_limit
 	_choice_elapsed = 0.0
@@ -464,8 +469,10 @@ func pick_choice(index: int) -> void:
 	_box.visible = false
 	_reset_player_mood()
 	Audio.play_sfx("ui_select", -6.0)
-	choice_made.emit(index)
+	# finished first: a line played right after the choice (await ask_choice → play) must not
+	# be "finished" by this choice's own signal (v3.6.1 fix: the save shout overlapped the minigame).
 	finished.emit()
+	choice_made.emit(index)
 
 
 func advance() -> void:
@@ -506,6 +513,19 @@ func hard_reset() -> void:
 	_index = -1
 
 
+## Key-mapped choices are read here, before the GUI: otherwise the focused option button would
+## swallow SPACE (a default ui_accept key) and press itself.
+func _input(event: InputEvent) -> void:
+	if not (is_open and is_choosing) or _choice_key_picks.is_empty() or event.is_echo():
+		return
+	for act in _choice_key_picks:
+		if event.is_action_pressed(String(act)):
+			get_viewport().set_input_as_handled()
+			if _choice_elapsed >= KEY_PICK_GRACE:
+				pick_choice(clampi(int(_choice_key_picks[act]), 0, _choice_buttons.size() - 1))
+			return
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if not is_open:
 		return
@@ -544,8 +564,9 @@ func _gui_click_advance() -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
-	if is_choosing and _choice_time_total > 0.0:
+	if is_choosing:
 		_choice_elapsed += delta
+	if is_choosing and _choice_time_total > 0.0:
 		_choice_time_left = maxf(0.0, _choice_time_left - delta)
 		var ratio := _choice_time_left / _choice_time_total
 		_choice_timer_bar.value = ratio

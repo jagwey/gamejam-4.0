@@ -101,10 +101,23 @@ func _enter_door(main: Node, door_idx: int, test_cinematic: bool = false) -> Nod
 	return d
 
 
-func _resolve_room(main: Node, dialog: Node, choice_idx: int, play_mg: bool = true) -> void:
+func _resolve_room(main: Node, dialog: Node, choice_idx: int, play_mg: bool = true, real_key: String = "") -> void:
 	var r: Node = main.room
 	var rid := String(r.active_id)
-	r.trigger_focal(choice_idx)
+	if real_key != "":
+		# Real input: skip the lines, then press the mapped key at the choice (after the grace).
+		r.trigger_focal(-1)
+		await _frames(3)
+		var kd := Time.get_ticks_msec() + 15000
+		while not dialog.is_choosing and Time.get_ticks_msec() < kd:
+			await _send_action("skip_dialog")
+			await _frames(2)
+		await create_timer(0.8).timeout
+		await _send_action(real_key)
+		await _frames(3)
+		_check(not dialog.is_choosing, "%s: '%s' key picks at the choice" % [rid, real_key])
+	else:
+		r.trigger_focal(choice_idx)
 	await _frames(3)
 	var deadline := Time.get_ticks_msec() + 10000
 	while (dialog.is_open or r.in_choice) and not r.in_minigame and r.is_active and Time.get_ticks_msec() < deadline:
@@ -187,6 +200,34 @@ func _resolve_room(main: Node, dialog: Node, choice_idx: int, play_mg: bool = tr
 	while main.player.is_locked() and Time.get_ticks_msec() < deadline:
 		await create_timer(0.02).timeout
 	_check(not r.is_active, "%s: returned cleanly to 3D corridor" % rid)
+
+
+## v3.6.1: the 37 crash through real keys — lines skipped with SPACE, then SPACE at the
+## E/SPACE choice passes her by (no timer; an early mashed SPACE is ignored).
+func _resolve_room_space(main: Node, dialog: Node) -> void:
+	var r: Node = main.room
+	r.trigger_focal(-1)
+	await _frames(3)
+	var dl := Time.get_ticks_msec() + 15000
+	while not dialog.is_choosing and Time.get_ticks_msec() < dl:
+		await _send_action("skip_dialog")
+		await _frames(2)
+	_check(dialog.is_choosing and dialog._choice_time_total <= 0.0, "crash: E/SPACE choice open, no 7 s timer")
+	await _send_action("skip_dialog")
+	_check(dialog.is_choosing, "crash: SPACE mashed right as the choice opens is ignored")
+	await create_timer(1.2).timeout
+	_check(dialog.is_choosing and not dialog.last_choice_timed_out, "crash: choice waits (no timeout)")
+	await _send_action("skip_dialog")
+	await _frames(3)
+	_check(not dialog.is_choosing, "crash: SPACE passes her by")
+	var deadline := Time.get_ticks_msec() + 15000
+	while r.is_active and Time.get_ticks_msec() < deadline:
+		await _drain_dialog(dialog, 0)
+		await create_timer(0.02).timeout
+	deadline = Time.get_ticks_msec() + 6000
+	while main.player.is_locked() and Time.get_ticks_msec() < deadline:
+		await create_timer(0.02).timeout
+	_check(not r.is_active, "crash: returned cleanly to 3D corridor")
 
 
 func _run() -> void:
@@ -475,8 +516,8 @@ func _run() -> void:
 	await _enter_door(main, 3)
 	var crash_stage = main.room.get_node_or_null("RoomStage_crash")
 	_check(crash_stage != null and crash_stage.get_node_or_null("Backdrop25D") == null, "room crash: zero Backdrop25D (true 3D diorama)")
-	await _resolve_room(main, dialog, main.room.SELFISH_PICK, false)
-	_check(main.room.selfish_shown, "crash: 'BENCİLSİN' card replaces the events (void path)")
+	await _resolve_room_space(main, dialog)
+	_check(main.room.selfish_shown, "crash + SPACE: 'BENCİLSİN' card replaces the events (void path)")
 	_check(game_state.memory_results.get(&"crash", true) == false, "memory 4 (crash): failed cleanly")
 	_check(main.player._wing_stage == 4, "wings: mended a step per memory feather (stage 4)")
 	main.clear_all()
@@ -502,7 +543,10 @@ func _run() -> void:
 		root.add_child(m2)
 		await _frames(4)
 		await _enter_door(m2, int(spec[3]))
-		await _resolve_room(m2, dialog, 0, true)
+		# v3.6.1: crash saved with the real E key (E = kurtar)
+		await _resolve_room(m2, dialog, 0, true, "interact" if spec[2] == &"heaven" else "")
+		if spec[2] == &"heaven":
+			_check(game_state.memory_results.get(&"crash", false) == true and not m2.room.selfish_shown, "crash + E: saved, no BENCİLSİN")
 		m2.clear_all()
 		game_state.yellow_count = int(spec[0])
 		game_state.black_count = int(spec[1])

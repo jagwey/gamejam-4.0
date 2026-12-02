@@ -22,6 +22,15 @@ func _wait(sec: float) -> void:
 	await create_timer(sec).timeout
 
 
+func _press(action: String) -> void:
+	for down in [true, false]:
+		var ev := InputEventAction.new()
+		ev.action = action
+		ev.pressed = down
+		Input.parse_input_event(ev)
+		await process_frame
+
+
 func _shot(name: String) -> void:
 	await RenderingServer.frame_post_draw
 	var img := root.get_texture().get_image()
@@ -241,7 +250,15 @@ func _run() -> void:
 		elif names[i] == "crash":
 			# The void path at 37: "BENCİLSİN" instead of the events (clean, HUD-less)
 			_hide_hud(main)
-			main.room.trigger_focal(main.room.SELFISH_PICK)
+			# v3.6.1: real keys — the E/SPACE choice, then SPACE passes her by
+			main.room.trigger_focal(-1)
+			var cd := Time.get_ticks_msec() + 20000
+			while not _dialog.is_choosing and Time.get_ticks_msec() < cd:
+				await _press("skip_dialog")
+				await _frames(2)
+			await _wait(0.9)
+			await _shot("v361_crash_choice_e_space")
+			await _press("skip_dialog")
 			var sd := Time.get_ticks_msec() + 20000
 			while Time.get_ticks_msec() < sd:
 				if _dialog.is_open:
