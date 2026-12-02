@@ -1,34 +1,58 @@
 class_name MatLib3D
 extends RefCounted
-## Cohesive Hand-Inked HD-2D / Stylized PBR Material, Shader Spirit Wisp & 2.5D Prop Library.
-## Attaches ink_outline.gdshader next_pass to stylized 3D architecture/furniture so 3D forms
-## share crisp comic linework with the hand-drawn characters, doors, and props.
+## Cohesive Hand-Inked HD-2D / Cel-Toon Material, 4-Frame Spirit Wisp & 2.5D Prop Library.
+## Routes opaque 3D surfaces through esinti_toon.gdshader and attaches warm espresso
+## ink_outline.gdshader next_pass to architectural blocks, walls, furniture, and vehicles
+## (never to flat floor planes, avoiding z-fighting).
+
+const ESPRESSO_INK := Color(0.141, 0.094, 0.086, 1.0)
+const DEFAULT_SHADOW_TINT := Color(0.58, 0.50, 0.60, 1.0)
 
 static var _tex_cache := {}
 static var _mat_cache := {}
 static var _outline_cache := {}
+static var _bottom_pad_cache := {}
+static var _white_tex: ImageTexture
 static var _star_tex: ImageTexture
-static var _wisp_shader: Shader
+static var _toon_shader: Shader
 static var _shaft_shader: Shader
 static var _water_shader: Shader
 static var _outline_shader: Shader
 
 
 static func _tex(path: String) -> Texture2D:
+	if path == "":
+		return null
 	if _tex_cache.has(path):
 		return _tex_cache[path]
-	var t: Texture2D = load(path) as Texture2D if ResourceLoader.exists(path) else null
+	var t: Texture2D = null
+	if ResourceLoader.exists(path):
+		t = load(path) as Texture2D
+	if t == null:
+		var abs_path := ProjectSettings.globalize_path(path)
+		if FileAccess.file_exists(abs_path):
+			var img := Image.load_from_file(abs_path)
+			if img != null and not img.is_empty():
+				t = ImageTexture.create_from_image(img)
 	_tex_cache[path] = t
 	return t
 
 
-static func apply_ink_outline(mat: StandardMaterial3D, thickness: float = 0.014,
-		col: Color = Color(0.08, 0.06, 0.08, 1.0)) -> StandardMaterial3D:
+static func _get_white_tex() -> ImageTexture:
+	if _white_tex == null:
+		var img := Image.create(2, 2, false, Image.FORMAT_RGBA8)
+		img.fill(Color.WHITE)
+		_white_tex = ImageTexture.create_from_image(img)
+	return _white_tex
+
+
+static func apply_ink_outline(mat: Material, thickness: float = 0.014,
+		col: Color = ESPRESSO_INK) -> Material:
 	if mat == null or thickness <= 0.0:
 		return mat
 	if _outline_shader == null:
 		_outline_shader = load("res://shaders/ink_outline.gdshader") as Shader
-	var okey := "%s_%.3f" % [str(col), thickness]
+	var okey := "%s_%.4f" % [col.to_html(true), thickness]
 	var om: ShaderMaterial = _outline_cache.get(okey)
 	if om == null and _outline_shader:
 		om = ShaderMaterial.new()
@@ -44,12 +68,34 @@ static func apply_ink_outline(mat: StandardMaterial3D, thickness: float = 0.014,
 static func stylized_mat(key: String, tex_path: String = "", tint: Color = Color.WHITE,
 		uv_scale: Vector3 = Vector3.ONE, roughness: float = 0.68, metallic: float = 0.0,
 		emission: Color = Color.BLACK, emission_energy: float = 0.0,
-		transparent: bool = false, ink_thickness: float = 0.0) -> StandardMaterial3D:
+		transparent: bool = false, ink_thickness: float = 0.0,
+		shadow_tint: Color = DEFAULT_SHADOW_TINT) -> Material:
 	if _mat_cache.has(key):
 		return _mat_cache[key]
+
+	if not transparent:
+		if _toon_shader == null:
+			_toon_shader = load("res://shaders/esinti_toon.gdshader") as Shader
+		if _toon_shader:
+			var sm := ShaderMaterial.new()
+			sm.shader = _toon_shader
+			var t: Texture2D = _tex(tex_path)
+			if t == null:
+				t = _get_white_tex()
+			sm.set_shader_parameter("albedo_tex", t)
+			sm.set_shader_parameter("albedo_color", tint)
+			sm.set_shader_parameter("uv_scale", uv_scale)
+			sm.set_shader_parameter("shadow_tint", shadow_tint)
+			sm.set_shader_parameter("emission_color", emission)
+			sm.set_shader_parameter("emission_energy", emission_energy)
+			if ink_thickness > 0.0:
+				apply_ink_outline(sm, ink_thickness, ESPRESSO_INK)
+			_mat_cache[key] = sm
+			return sm
+
 	var m := StandardMaterial3D.new()
-	m.diffuse_mode = BaseMaterial3D.DIFFUSE_BURLEY
-	m.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
+	m.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+	m.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 	m.albedo_color = tint
 	m.roughness = roughness
 	m.metallic = metallic
@@ -66,93 +112,146 @@ static func stylized_mat(key: String, tex_path: String = "", tint: Color = Color
 	if transparent:
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	if ink_thickness > 0.0:
-		apply_ink_outline(m, ink_thickness)
+		apply_ink_outline(m, ink_thickness, ESPRESSO_INK)
 	_mat_cache[key] = m
 	return m
 
 
-static func toon_mat(key: String, _tex_unused: Texture2D = null, tint: Color = Color.WHITE,
+static func toon_mat(key: String, tex: Texture2D = null, tint: Color = Color.WHITE,
 		uv_scale: Vector3 = Vector3.ONE, roughness: float = 0.58, metallic: float = 0.0,
 		emission: Color = Color.BLACK, emission_energy: float = 0.0,
-		transparent: bool = false) -> StandardMaterial3D:
-	return stylized_mat(key, "", tint, uv_scale, roughness, metallic, emission, emission_energy, transparent)
+		transparent: bool = false, ink_thickness: float = 0.0) -> Material:
+	if _mat_cache.has(key):
+		return _mat_cache[key]
+	var mat := stylized_mat(key, "", tint, uv_scale, roughness, metallic, emission, emission_energy, transparent, ink_thickness)
+	if tex != null:
+		if mat is ShaderMaterial:
+			(mat as ShaderMaterial).set_shader_parameter("albedo_tex", tex)
+		elif mat is StandardMaterial3D:
+			var std := mat as StandardMaterial3D
+			std.albedo_texture = tex
+			std.uv1_scale = uv_scale
+	return mat
 
 
-static func corridor_floor_mat() -> StandardMaterial3D:
+static func corridor_floor_mat() -> Material:
 	return stylized_mat("mat_corridor_obsidian", "res://assets/textures3d/corridor_obsidian.png",
 		Color(0.92, 0.94, 1.0), Vector3(4, 34, 1), 0.24, 0.22)
 
 
-static func corridor_carpet_mat() -> StandardMaterial3D:
+static func corridor_carpet_mat() -> Material:
 	return stylized_mat("mat_corridor_carpet", "res://assets/textures3d/corridor_carpet.png",
 		Color.WHITE, Vector3(1, 28, 1), 0.78, 0.04)
 
 
-static func stone_arch_mat() -> StandardMaterial3D:
+static func stone_arch_mat() -> Material:
 	return stylized_mat("mat_corridor_stone", "res://assets/textures3d/corridor_stone.png",
 		Color(0.92, 0.94, 1.0), Vector3(1, 2, 1), 0.70, 0.05, Color.BLACK, 0.0, false, 0.014)
 
 
-static func warm_stone_mat() -> StandardMaterial3D:
+static func warm_stone_mat() -> Material:
 	return stylized_mat("mat_warm_sandstone", "res://assets/textures3d/corridor_stone.png",
 		Color(1.0, 0.80, 0.62), Vector3(2, 1, 1), 0.78, 0.0, Color.BLACK, 0.0, false, 0.012)
 
 
-static func alley_plaster_mat() -> StandardMaterial3D:
+static func alley_plaster_mat() -> Material:
 	return stylized_mat("mat_alley_plaster", "res://assets/textures3d/alley_plaster.png",
-		Color(0.94, 0.86, 0.80), Vector3(3, 1.6, 1), 0.84)
+		Color(0.94, 0.86, 0.80), Vector3(3, 1.6, 1), 0.84, 0.0, Color.BLACK, 0.0, false, 0.013)
 
 
-static func brick_wall_mat() -> StandardMaterial3D:
+static func brick_wall_mat() -> Material:
 	return stylized_mat("mat_brick_wall", "res://assets/textures3d/bar_brick.png",
-		Color(1.0, 0.88, 0.80), Vector3(3.5, 2.0, 1), 0.78)
+		Color(1.0, 0.88, 0.80), Vector3(3.5, 2.0, 1), 0.78, 0.0, Color.BLACK, 0.0, false, 0.013)
 
 
-static func cobble_floor_mat() -> StandardMaterial3D:
+static func cobble_floor_mat() -> Material:
 	return stylized_mat("mat_alley_cobble", "res://assets/textures3d/alley_cobble.png",
 		Color(0.96, 0.90, 0.84), Vector3(5, 5, 1), 0.72, 0.04)
 
 
-static func classroom_floor_mat() -> StandardMaterial3D:
+static func alley_cobble_mat() -> Material:
+	return cobble_floor_mat()
+
+
+static func classroom_floor_mat() -> Material:
 	return stylized_mat("mat_class_parquet", "res://assets/textures3d/class_parquet.png",
 		Color(0.96, 0.94, 0.90), Vector3(5, 4.5, 1), 0.44, 0.04)
 
 
-static func classroom_wall_mat() -> StandardMaterial3D:
+static func classroom_wall_mat() -> Material:
 	return stylized_mat("mat_class_wall", "res://assets/textures3d/class_wall.png",
-		Color.WHITE, Vector3(3.5, 1.5, 1), 0.78)
+		Color.WHITE, Vector3(3.5, 1.5, 1), 0.78, 0.0, Color.BLACK, 0.0, false, 0.013)
 
 
-static func wood_desk_mat() -> StandardMaterial3D:
+static func wood_desk_mat() -> Material:
 	return stylized_mat("mat_wood_oak_ink", "res://assets/textures3d/wood_oak.png",
 		Color(0.94, 0.88, 0.82), Vector3(1, 1, 1), 0.56, 0.0, Color.BLACK, 0.0, false, 0.012)
 
 
-static func bar_floor_mat() -> StandardMaterial3D:
+static func bar_floor_mat() -> Material:
 	return stylized_mat("mat_bar_wood", "res://assets/textures3d/bar_wood.png",
 		Color.WHITE, Vector3(5, 4.5, 1), 0.36, 0.06)
 
 
-static func bar_brick_mat() -> StandardMaterial3D:
+static func bar_brick_mat() -> Material:
 	return stylized_mat("mat_bar_brick", "res://assets/textures3d/bar_brick.png",
-		Color.WHITE, Vector3(3.5, 1.8, 1), 0.76)
+		Color.WHITE, Vector3(3.5, 1.8, 1), 0.76, 0.0, Color.BLACK, 0.0, false, 0.013)
 
 
-static func road_asphalt_mat() -> StandardMaterial3D:
+static func road_asphalt_mat() -> Material:
 	return stylized_mat("mat_road_asphalt", "res://assets/textures3d/road_asphalt.png",
 		Color.WHITE, Vector3(1, 4, 1), 0.28, 0.12)
 
 
-static func dark_iron_mat() -> StandardMaterial3D:
-	return stylized_mat("mat_dark_iron_ink", "", Color(0.11, 0.12, 0.15), Vector3.ONE, 0.42, 0.55, Color.BLACK, 0.0, false, 0.010)
+static func grass_verge_mat() -> Material:
+	return stylized_mat("mat_grass_verge", "res://assets/textures3d/grass_verge.png",
+		Color.WHITE, Vector3(4, 4, 1), 0.88, 0.0)
 
 
-static func brass_mat() -> StandardMaterial3D:
-	return stylized_mat("mat_brass_ink", "", Color(0.76, 0.60, 0.28), Vector3.ONE, 0.30, 0.72, Color.BLACK, 0.0, false, 0.010)
+static func chalkboard_mat() -> Material:
+	return stylized_mat("mat_chalkboard", "res://assets/textures3d/chalkboard.png",
+		Color.WHITE, Vector3.ONE, 0.76, 0.0, Color.BLACK, 0.0, false, 0.012)
 
 
-static func ink_trim_mat() -> StandardMaterial3D:
-	return stylized_mat("mat_ink_trim", "", Color(0.06, 0.05, 0.08), Vector3.ONE, 0.88)
+static func car_body_mat(tint: Color = Color(0.16, 0.21, 0.28)) -> Material:
+	return stylized_mat("mat_car_body_%s" % tint.to_html(false), "", tint, Vector3.ONE,
+		0.72, 0.0, Color.BLACK, 0.0, false, 0.014)
+
+
+static func foliage_mat(tint: Color = Color(0.17, 0.30, 0.20)) -> Material:
+	return stylized_mat("mat_foliage_%s" % tint.to_html(false), "", tint, Vector3.ONE,
+		0.86, 0.0, Color.BLACK, 0.0, false, 0.014)
+
+
+static func dark_iron_mat() -> Material:
+	return stylized_mat("mat_dark_iron_ink", "", Color(0.11, 0.12, 0.15), Vector3.ONE,
+		0.42, 0.55, Color.BLACK, 0.0, false, 0.012)
+
+
+static func brass_mat() -> Material:
+	return stylized_mat("mat_brass_ink", "", Color(0.76, 0.60, 0.28), Vector3.ONE,
+		0.30, 0.72, Color.BLACK, 0.0, false, 0.012)
+
+
+static func ink_trim_mat() -> Material:
+	return stylized_mat("mat_ink_trim", "", ESPRESSO_INK, Vector3.ONE,
+		0.88, 0.0, Color.BLACK, 0.0, false, 0.0, ESPRESSO_INK)
+
+
+static func make_ink_particle_mat(tex_path: String, tint: Color = Color.WHITE) -> StandardMaterial3D:
+	var pmat := StandardMaterial3D.new()
+	pmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	pmat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	pmat.billboard_keep_scale = true
+	pmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	pmat.no_depth_test = false
+	pmat.vertex_color_use_as_albedo = true
+	pmat.albedo_color = tint
+	if tex_path != "":
+		var t := _tex(tex_path)
+		if t:
+			pmat.albedo_texture = t
+	return pmat
 
 
 static func make_light_shaft_mat(col: Color, max_alpha: float = 0.095) -> ShaderMaterial:
@@ -181,6 +280,38 @@ static func frame_count(tex: Texture2D, frame_size: Vector2) -> int:
 	return maxi(1, roundi(img_aspect / frame_aspect))
 
 
+static func get_bottom_transparent_px(tex_path: String, tex: Texture2D, hframes: int = 1) -> float:
+	if tex == null:
+		return 0.0
+	var hf := maxi(1, hframes)
+	var ckey := "%s#%d" % [tex_path, hf] if tex_path != "" else ""
+	if ckey != "" and _bottom_pad_cache.has(ckey):
+		return float(_bottom_pad_cache[ckey])
+	var img := tex.get_image()
+	if img == null or img.is_empty():
+		return 0.0
+	if img.is_compressed():
+		img.decompress()
+	var w := mini(img.get_width(), maxi(1, img.get_width() / hf))
+	var h := img.get_height()
+	if w <= 0 or h <= 0:
+		return 0.0
+	var max_y := -1
+	for y in range(h - 1, -1, -1):
+		var found := false
+		for x in w:
+			if img.get_pixel(x, y).a > 0.15:
+				found = true
+				break
+		if found:
+			max_y = y
+			break
+	var pad := 0.0 if max_y < 0 else clampf(float(h - 1 - max_y), 0.0, float(h - 1))
+	if ckey != "":
+		_bottom_pad_cache[ckey] = pad
+	return pad
+
+
 static func make_contact_shadow(width_m: float = 0.92) -> MeshInstance3D:
 	var sh := MeshInstance3D.new()
 	sh.name = "ContactShadow"
@@ -192,7 +323,7 @@ static func make_contact_shadow(width_m: float = 0.92) -> MeshInstance3D:
 	sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var sm := StandardMaterial3D.new()
 	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	sm.albedo_color = Color(0.02, 0.02, 0.04, 0.45)
+	sm.albedo_color = Color(0.08, 0.05, 0.05, 0.44)
 	var gtex := _tex("res://assets/fx/glow_soft.png")
 	if gtex:
 		sm.albedo_texture = gtex
@@ -202,21 +333,23 @@ static func make_contact_shadow(width_m: float = 0.92) -> MeshInstance3D:
 	return sh
 
 
-## Creates a Node3D holding a cel-lit bottom-pivoted 2.5D Sprite3D + soft radial ground shadow.
+## Creates a Node3D holding a cel-lit bottom-pivoted 2.5D Sprite3D + soft warm espresso ground shadow.
 static func make_sprite3d(tex_path: String, frame_size: Vector2, height_m: float = 1.75,
-		fps: float = 5.0, flip_h: bool = false, shadow: bool = true) -> Node3D:
+		fps: float = 5.0, flip_h: bool = false, shadow: bool = true, grounded: bool = true) -> Node3D:
 	var root := Node3D.new()
-	var tex: Texture2D = load(tex_path) as Texture2D if ResourceLoader.exists(tex_path) else null
+	var tex: Texture2D = _tex(tex_path)
 	var spr := Sprite3D.new()
 	spr.name = "Sprite3D"
+	var count := 1
 	if tex:
-		var count := frame_count(tex, frame_size)
+		count = frame_count(tex, frame_size)
 		spr.texture = tex
 		spr.hframes = count
 		spr.vframes = 1
 		spr.frame = 0
-		spr.pixel_size = height_m / float(tex.get_height())
-		spr.offset = Vector2(0.0, float(tex.get_height()) * 0.5)
+		spr.pixel_size = height_m / float(maxi(1, tex.get_height()))
+		var pad_px := get_bottom_transparent_px(tex_path, tex, count) if grounded else 0.0
+		spr.offset = Vector2(0.0, float(tex.get_height()) * 0.5 - pad_px)
 	spr.centered = true
 	spr.flip_h = flip_h
 	spr.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
@@ -229,7 +362,11 @@ static func make_sprite3d(tex_path: String, frame_size: Vector2, height_m: float
 	root.add_child(spr)
 
 	if shadow:
-		root.add_child(make_contact_shadow(0.92 * (height_m / 1.75)))
+		var sw := 0.92 * (height_m / 1.75)
+		if tex and tex.get_height() > 0:
+			var fw := float(tex.get_width()) / float(maxi(1, count))
+			sw = clampf((fw / float(tex.get_height())) * height_m * 0.78, 0.42, 2.6)
+		root.add_child(make_contact_shadow(sw))
 
 	root.set_meta("fps", fps)
 	return root
@@ -246,7 +383,11 @@ static func make_prop_sprite3d(tex_path: String, height_m: float,
 	if tex:
 		spr.texture = tex
 		spr.pixel_size = height_m / float(maxi(1, tex.get_height()))
-		spr.offset = Vector2.ZERO if center_pivot else Vector2(0.0, float(tex.get_height()) * 0.5)
+		if center_pivot:
+			spr.offset = Vector2.ZERO
+		else:
+			var pad_px := get_bottom_transparent_px(tex_path, tex, 1)
+			spr.offset = Vector2(0.0, float(tex.get_height()) * 0.5 - pad_px)
 	spr.centered = true
 	spr.billboard = billboard_mode
 	spr.shaded = true
@@ -306,90 +447,132 @@ static func make_sparkle_tex() -> ImageTexture:
 	return _star_tex
 
 
-## Shader-driven ethereal Yellow (#FFE27A) or Icy-Blue (#6AD8FF) Spirit Wisp with rising motes.
-static func make_spirit_orb(is_gold: bool, base_radius: float = 0.22) -> Node3D:
-	if _wisp_shader == null:
-		_wisp_shader = load("res://shaders/spirit_wisp.gdshader") as Shader
-
+## Faceless 4-frame hand-inked Gold (#FFE070), Blue (#75D6FF), or Ash Spirit Wisp with rising ink motes.
+static func make_spirit_orb(is_gold: bool, base_radius: float = 0.22, is_ash: bool = false) -> Node3D:
 	var root := Node3D.new()
-	var col := Color(1.0, 0.88, 0.44) if is_gold else Color(0.42, 0.84, 1.0)
+	var wpath := "res://assets/fx/mini_spirit_blue.png"
+	var col := Color(0.46, 0.84, 1.0)
+	if is_ash:
+		wpath = "res://assets/fx/mini_spirit_ash.png"
+		col = Color(0.58, 0.54, 0.62)
+	elif is_gold:
+		wpath = "res://assets/fx/mini_spirit_gold.png"
+		col = Color(1.0, 0.88, 0.44)
 
-	var quad := MeshInstance3D.new()
-	quad.name = "Flame"
-	var qm := QuadMesh.new()
-	var sz := clampf(base_radius * 3.8, 0.42, 0.88)
-	qm.size = Vector2(sz, sz * 1.25)
-	quad.mesh = qm
-	quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var sm := ShaderMaterial.new()
-	sm.shader = _wisp_shader
-	sm.set_shader_parameter("flame_tex", _tex("res://assets/textures3d/spirit_flame.png"))
-	sm.set_shader_parameter("wisp_color", Color(col.r, col.g, col.b, 0.92))
-	sm.set_shader_parameter("intensity", 1.55)
-	sm.set_shader_parameter("pulse_phase", randf() * TAU)
-	quad.material_override = sm
-	root.add_child(quad)
+	var spr := Sprite3D.new()
+	spr.name = "WispSprite"
+	var wtex := _tex(wpath)
+	if wtex:
+		spr.texture = wtex
+		spr.hframes = 4
+		spr.vframes = 1
+		spr.frame = randi() % 4
+		var h_px := float(maxi(1, wtex.get_height()))
+		spr.pixel_size = clampf((base_radius * 2.8) / h_px, 0.0026, 0.0046)
+	spr.centered = true
+	spr.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	spr.shaded = false
+	spr.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	spr.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	spr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(spr)
+
+	var light := OmniLight3D.new()
+	light.name = "Light"
+	light.light_color = col
+	light.light_energy = 0.35 if is_ash else 0.72
+	light.omni_range = 3.2
+	root.add_child(light)
 
 	var motes := CPUParticles3D.new()
 	motes.name = "Motes"
-	motes.amount = 7
+	motes.amount = 6
 	motes.lifetime = 1.25
 	motes.direction = Vector3(0.0, 1.0, 0.0)
 	motes.spread = 28.0
 	motes.gravity = Vector3.ZERO
 	motes.initial_velocity_min = 0.22
 	motes.initial_velocity_max = 0.48
-	var pm := SphereMesh.new()
-	pm.radius = 0.025
-	pm.height = 0.05
+	var pm := QuadMesh.new()
+	pm.size = Vector2(0.08, 0.08)
 	motes.mesh = pm
 	motes.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var pmat := StandardMaterial3D.new()
-	pmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	pmat.albedo_color = col
-	pmat.emission_enabled = true
-	pmat.emission = col
-	pmat.emission_energy_multiplier = 2.0
-	motes.material_override = pmat
+	motes.material_override = make_ink_particle_mat("res://assets/fx/ink_mote.png", col)
 	motes.emitting = true
 	root.add_child(motes)
 
-	var light := OmniLight3D.new()
-	light.name = "Light"
-	light.light_color = col
-	light.light_energy = 0.95
-	light.omni_range = 3.6
-	root.add_child(light)
-
+	var phase := randf() * TAU
 	root.set_meta("is_spirit_orb", true)
 	root.set_meta("is_gold", is_gold)
+	root.set_meta("is_ash", is_ash)
+	root.set_meta("wisp_sprite", spr)
+	root.set_meta("wisp_phase", phase)
 	root.add_to_group("spirit_orbs")
 	return root
 
 
-static func make_sparkle_marker(prompt_text: String, col: Color = Color(1.0, 0.88, 0.48)) -> Node3D:
+static func animate_spirit_orbs(tree: SceneTree, t: float) -> void:
+	if tree == null:
+		return
+	for orb in tree.get_nodes_in_group("spirit_orbs"):
+		if not is_instance_valid(orb) or not (orb is Node3D):
+			continue
+		var spr := orb.get_meta("wisp_sprite", null) as Sprite3D
+		var phase := float(orb.get_meta("wisp_phase", 0.0))
+		if spr and is_instance_valid(spr):
+			if spr.hframes > 1:
+				spr.frame = int(floor(t * 6.5 + phase)) % spr.hframes
+			spr.position.y = sin(t * 2.6 + phase) * 0.06
+			var pulse := 1.0 + sin(t * 3.4 + phase) * 0.07
+			spr.scale = Vector3(pulse, 2.0 - pulse, 1.0)
+
+
+static func make_sparkle_marker(prompt_text: String, col: Color = Color(1.0, 0.88, 0.48),
+		show_label: bool = false) -> Node3D:
 	var root := Node3D.new()
 	var spr := Sprite3D.new()
 	spr.name = "Star"
-	spr.texture = make_sparkle_tex()
-	spr.pixel_size = 0.009
+	var ring_tex := _tex("res://assets/fx/clue_ring.png")
+	spr.texture = ring_tex if ring_tex else make_sparkle_tex()
+	spr.pixel_size = 0.0048 if ring_tex else 0.009
 	spr.modulate = col
 	spr.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	spr.no_depth_test = true
+	spr.no_depth_test = false
 	spr.render_priority = 4
+	spr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(spr)
 
 	var lbl := Label3D.new()
 	lbl.name = "Tag"
 	lbl.text = prompt_text
+	lbl.visible = show_label
 	lbl.position = Vector3(0, 0.50, 0)
 	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	lbl.pixel_size = 0.0042
 	lbl.font_size = 34
 	lbl.modulate = col
 	lbl.outline_size = 10
-	lbl.outline_modulate = Color(0.02, 0.02, 0.04, 0.94)
-	lbl.no_depth_test = true
+	lbl.outline_modulate = Color(0.141, 0.094, 0.086, 0.92)
+	lbl.no_depth_test = false
 	lbl.render_priority = 5
 	root.add_child(lbl)
 	return root
+
+
+static func add_solid_blocker(parent: Node3D, local_pos: Vector3, footprint_xz: Vector2) -> StaticBody3D:
+	var sb := StaticBody3D.new()
+	sb.name = "SolidBlocker"
+	sb.collision_layer = 1
+	sb.collision_mask = 0
+	sb.position = Vector3(local_pos.x, 0.0, local_pos.z)
+
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(maxf(0.15, footprint_xz.x), 2.8, maxf(0.15, footprint_xz.y))
+	cs.shape = bs
+	cs.position = Vector3(0.0, 1.4, 0.0)
+	sb.add_child(cs)
+
+	if parent != null:
+		parent.add_child(sb)
+	return sb

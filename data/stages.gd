@@ -32,13 +32,13 @@ const STAGES := {
 		],
 		"actors": {
 			"child": {"tex": M + "cat/child_idle.png", "frame": Vector2(256, 320), "pos": Vector2(-150, 40), "fps": 5.0},
-			"cat": {"tex": M + "cat/cat_hungry.png", "frame": Vector2(192, 160), "pos": Vector2(420, 70), "fps": 4.0, "flip": true},
+			"cat": {"tex": M + "cat/cat_hungry.png", "frame": Vector2(256, 192), "pos": Vector2(420, 70), "fps": 4.0},
 		},
 		"redeemed": {
-			"cat": {"tex": M + "cat/cat_eating.png", "frame": Vector2(192, 160), "pos": Vector2(420, 70), "fps": 5.0, "flip": true},
+			"cat": {"tex": M + "cat/cat_eating.png", "frame": Vector2(256, 192), "pos": Vector2(420, 70), "fps": 5.0},
 		},
 		"failed": {
-			"cat": {"tex": M + "cat/cat_dead.png", "frame": Vector2(192, 128), "pos": Vector2(420, 70), "fps": 1.0, "flip": true},
+			"cat": {"tex": M + "cat/cat_dead.png", "frame": Vector2(256, 192), "pos": Vector2(420, 72), "fps": 1.0, "scale": 0.96},
 		},
 	},
 	&"letter": {

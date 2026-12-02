@@ -76,16 +76,28 @@ func _inspect_echo(player: Node3D, echo: Node3D, dialog: Node) -> void:
 		guard += 1
 
 
-func _enter_door(main: Node, door_idx: int) -> Node:
+func _enter_door(main: Node, door_idx: int, test_cinematic: bool = false) -> Node:
 	var d: Node = main.doors[door_idx]
 	main.player.global_position = d.interact_pos()
 	await _frames(2)
 	main.open_door(d)
-	var deadline := Time.get_ticks_msec() + 10000
+	var saw_cinematic := false
+	var advanced_once := false
+	var deadline := Time.get_ticks_msec() + 14000
 	while (not main.room.is_active or main.player.is_locked()) and Time.get_ticks_msec() < deadline:
+		if main.get("intro_cinematic") != null and main.intro_cinematic.is_playing:
+			saw_cinematic = true
+			if test_cinematic and not advanced_once:
+				advanced_once = true
+				main.intro_cinematic.advance()
+				await _frames(3)
+			else:
+				main.intro_cinematic.skip_all()
 		await create_timer(0.03).timeout
 	_check(main.room.is_active, "%s: entered 3D memory room" % d.memory_id)
 	_check(absf(d.hinge.rotation_degrees.y) > 45.0 or main.room.is_active, "%s: 3D door swung open" % d.memory_id)
+	if test_cinematic:
+		_check(saw_cinematic, "%s: MemoryIntroCinematic played & skipped cleanly" % d.memory_id)
 	return d
 
 
@@ -102,13 +114,15 @@ func _resolve_room(main: Node, dialog: Node, choice_idx: int, play_mg: bool = tr
 	if play_mg and r.in_minigame:
 		_check(r.in_minigame, "%s: 3D minigame started" % rid)
 		_check(not main.player.is_locked(), "%s: player free during 3D minigame" % rid)
+		if main.get("hud") != null and main.hud.get("_obj_panel") != null:
+			_check(not main.hud._obj_panel.visible, "%s: HUD objective hidden during minigame (no overlap)" % rid)
 		match r.active_mg_kind:
 			&"cat":
 				main.player.global_position = r.mg_bowl_spots[r.mg_bowl_idx]
 				await _frames(2)
 				await _send_action("interact")
 				await _frames(3)
-				_check(r.mg_has_bowl, "cat: 3D milk bowl found")
+				_check(r.mg_has_bowl, "cat: 3D Borek food bowl found")
 				main.player.global_position = r.mg_cat_pos
 				await _frames(2)
 				await _send_action("interact")
@@ -169,13 +183,42 @@ func _run() -> void:
 		"res://assets/portraits/hero_angry.png",
 		"res://assets/art/hero_hell_burn_cut.png",
 		"res://assets/art/hero_hell_burn_strip.png",
+		"res://assets/art/hero_spirit_peek.png",
 		"res://assets/fx/wind_brush.png",
+		"res://assets/fx/wind_vortex.png",
+		"res://assets/fx/wind_leaf_green.png",
+		"res://assets/fx/wind_leaf_amber.png",
+		"res://assets/fx/mini_spirit_gold.png",
+		"res://assets/fx/mini_spirit_blue.png",
+		"res://assets/fx/mini_spirit_ash.png",
+		"res://assets/memories/cat/cat_hungry.png",
+		"res://assets/memories/cat/cat_eating.png",
+		"res://assets/memories/cat/cat_dead.png",
+		"res://assets/memories/cat/bowl.png",
+		"res://assets/portraits/cat.png",
 		"res://assets/ui/sketch_frame.png",
 		"res://assets/ui/brush_banner.png",
+		"res://assets/ui/parchment_frame.png",
+		"res://assets/ui/parchment_brush.png",
+		"res://assets/ui/parchment_seal.png",
 		"res://assets/ui/feather_gold.png",
 		"res://assets/ui/flourish_line.png",
 		"res://assets/fonts/Lora-Regular.ttf",
 		"res://assets/fonts/Nunito-Regular.ttf",
+		"res://assets/fonts/VT323-Regular.ttf",
+		"res://assets/fonts/RubikGlitch-Regular.ttf",
+		"res://assets/cinematics/cat_1.png",
+		"res://assets/cinematics/cat_2.png",
+		"res://assets/cinematics/cat_3.png",
+		"res://assets/cinematics/letter_1.png",
+		"res://assets/cinematics/letter_2.png",
+		"res://assets/cinematics/letter_3.png",
+		"res://assets/cinematics/call_1.png",
+		"res://assets/cinematics/call_2.png",
+		"res://assets/cinematics/call_3.png",
+		"res://assets/cinematics/crash_1.png",
+		"res://assets/cinematics/crash_2.png",
+		"res://assets/cinematics/crash_3.png",
 	]:
 		_check(ResourceLoader.exists(req), "assets: exists %s" % req.get_file())
 
@@ -213,6 +256,16 @@ func _run() -> void:
 	_check(not main.player.is_locked(), "player: free in 3D corridor")
 	_check(absf(main.player.camera.rotation_degrees.z) < 0.01, "camera: zero corridor roll")
 	_check(is_equal_approx(main.player.camera.fov, 46.0), "camera: corridor FOV == 46")
+	_check(main.player.motion_mode == CharacterBody3D.MOTION_MODE_FLOATING, "physics: player MOTION_MODE_FLOATING (anti-climb)")
+	_check(main.player.axis_lock_linear_y == true, "physics: player axis_lock_linear_y == true")
+	var has_cyl := false
+	for ch in main.player.get_children():
+		if ch is CollisionShape3D and ch.shape is CylinderShape3D:
+			has_cyl = true
+			break
+	_check(has_cyl, "physics: player uses flat-bottom CylinderShape3D")
+	var corridor_blockers := _count_named_nodes(main.corridor, "SolidBlocker") + _count_named_nodes(main.corridor, "PedestalBlocker")
+	_check(corridor_blockers >= 6, "physics: corridor has solid anti-climb blockers (got %d)" % corridor_blockers)
 
 	for mood in [&"surprised", &"sad", &"angry", &"neutral"]:
 		main.player.set_expression(mood)
@@ -276,15 +329,19 @@ func _run() -> void:
 		var tg: Node3D = tut_ghosts[0]
 		main.player.active_wind.sweep_to(tg.global_position)
 		_check(main.player.active_wind.combo >= 1, "wind: combo incremented on ghost pass-through")
-	main.player.cancel_wind()
-	await _frames(2)
-	_check(not main.player.wind_active, "wind: canceled cleanly and restored player")
+	main.player.release_wind()
+	await _frames(3)
+	_check(not main.player.wind_active, "wind: manually released cleanly and restored player")
 	main.clear_all()
 
-	# ---- Door 1: Cat (Zero-Skew 2.5D check + Inspect Clue + Redeem + Milk Bowl)
-	await _enter_door(main, 0)
-	_check(is_equal_approx(main.player.camera.fov, 34.0), "room: zero-skew 2.5D FOV == 34")
-	_check(main.player.camera.rotation_degrees.length() < 0.01, "room: zero pitch/yaw/roll camera")
+	# ---- Door 1: Cat (True 3D Diorama check + Cinematic + Inspect Clue + Redeem + Borek Bowl)
+	await _enter_door(main, 0, true)
+	_check(is_equal_approx(main.player.camera.fov, 42.0), "room: true 3D FOV == 42")
+	_check(main.player.camera.rotation_degrees.x < -5.0, "room: downward 3D camera pitch (%0.1f)" % main.player.camera.rotation_degrees.x)
+	_check(absf(main.player.camera.rotation_degrees.z) < 0.01, "room: zero camera roll")
+	var cat_stage = main.room.get_node_or_null("RoomStage_cat")
+	_check(cat_stage != null and cat_stage.get_node_or_null("Backdrop25D") == null, "room cat: zero Backdrop25D (true 3D diorama)")
+	_check(cat_stage != null and _count_named_nodes(cat_stage, "SolidBlocker") >= 3, "room cat: solid anti-climb blockers present")
 	await _inspect_echo_clue_compat(main, dialog)
 	await _resolve_room(main, dialog, 0, true)
 	_check(game_state.memory_results.get(&"cat", false) == true, "memory 1 (cat): redeemed")
@@ -316,24 +373,31 @@ func _run() -> void:
 	await _inspect_echo(main.player, main.echoes[2], dialog)
 	_check(main.echoes[2].inspected, "echo 3 (locker): inspected")
 
-	# ---- Door 2: Letter (Fail via passive choice 2)
+	# ---- Door 2: Letter (True 3D Classroom Outdoor-Only Rain + Fail via passive choice 2)
 	await _enter_door(main, 1)
+	var letter_stage = main.room.get_node_or_null("RoomStage_letter")
+	_check(letter_stage != null and letter_stage.get_node_or_null("Backdrop25D") == null, "room letter: zero Backdrop25D (true 3D diorama)")
+	_check(main.room.get("_weather") != null and main.room._weather.position.x <= -5.5, "room letter: rain strictly outside left windows (x <= -5.5)")
 	await _resolve_room(main, dialog, 2, false)
 	_check(game_state.memory_results.get(&"letter", true) == false, "memory 2 (letter): passed/failed cleanly")
 	main.clear_all()
 
-	# ---- Echo 4 + Door 3: Call (Redeem + 3D Phone)
+	# ---- Echo 4 + Door 3: Call (3D Night Bar + Redeem + 3D Phone)
 	await _inspect_echo(main.player, main.echoes[3], dialog)
 	_check(main.echoes[3].inspected, "echo 4 (phonebooth): inspected")
 	await _enter_door(main, 2)
+	var call_stage = main.room.get_node_or_null("RoomStage_call")
+	_check(call_stage != null and call_stage.get_node_or_null("Backdrop25D") == null, "room call: zero Backdrop25D (true 3D diorama)")
 	await _resolve_room(main, dialog, 0, true)
 	_check(game_state.memory_results.get(&"call", false) == true, "memory 3 (call): redeemed")
 	main.clear_all()
 
-	# ---- Echo 5 + Door 4: Crash (Fail choice 1)
+	# ---- Echo 5 + Door 4: Crash (3D Night Road + Fail choice 1)
 	await _inspect_echo(main.player, main.echoes[4], dialog)
 	_check(main.echoes[4].inspected, "echo 5 (watch): inspected")
 	await _enter_door(main, 3)
+	var crash_stage = main.room.get_node_or_null("RoomStage_crash")
+	_check(crash_stage != null and crash_stage.get_node_or_null("Backdrop25D") == null, "room crash: zero Backdrop25D (true 3D diorama)")
 	await _resolve_room(main, dialog, 1, false)
 	_check(game_state.memory_results.get(&"crash", true) == false, "memory 4 (crash): failed cleanly")
 	main.clear_all()
@@ -369,6 +433,17 @@ func _run() -> void:
 
 	print("SMOKE RESULT: ", "FAILED" if _failed else "PASSED")
 	quit(1 if _failed else 0)
+
+
+func _count_named_nodes(root_n: Node, target_name: String) -> int:
+	if root_n == null:
+		return 0
+	var count := 0
+	for ch in root_n.get_children():
+		if String(ch.name).begins_with(target_name):
+			count += 1
+		count += _count_named_nodes(ch, target_name)
+	return count
 
 
 func _inspect_echo_clue_compat(main: Node, dialog: Node) -> void:

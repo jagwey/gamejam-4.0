@@ -16,6 +16,11 @@ const ART_PATHS := {
 	&"hell": "res://assets/art/ending_hell.png",
 	&"void": "res://assets/art/hero_one_wing.png",
 }
+const HEADLINES := {
+	&"heaven": "ESİNTİ",
+	&"hell": "KÜL",
+	&"void": "ARAF",
+}
 const HELL_BURN_STRIP := "res://assets/art/hero_hell_burn_strip.png"
 const HELL_BURN_FRAMES := 6
 const QUOTES := {
@@ -38,6 +43,7 @@ var _curtain: ColorRect
 var _hell_glow: TextureRect
 var _hell_embers: Control
 var _art_rect: TextureRect
+var _headline: Label
 var _quote: Label
 var _restart: Label
 var _epilogue_layer: CanvasLayer
@@ -58,7 +64,7 @@ func _ready() -> void:
 			"x": randf(),
 			"phase": randf(),
 			"speed": randf_range(0.16, 0.38),
-			"rad": randf_range(2.2, 5.2),
+			"rad": randf_range(2.6, 5.4),
 			"sway": randf_range(16.0, 42.0),
 		})
 	_build_ui()
@@ -102,20 +108,37 @@ func _build_ui() -> void:
 	_art_rect.modulate = Color(1, 1, 1, 0)
 	_layer.add_child(_art_rect)
 
+	_headline = Label.new()
+	_headline.anchor_left = 0.5
+	_headline.anchor_right = 0.5
+	_headline.offset_left = -460.0
+	_headline.offset_right = 460.0
+	_headline.offset_top = 24.0
+	_headline.offset_bottom = 86.0
+	_headline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_headline.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_headline.add_theme_font_override("font", UI.serif_bold())
+	_headline.add_theme_font_size_override("font_size", 42)
+	_headline.add_theme_constant_override("outline_size", 10)
+	_headline.add_theme_color_override("font_outline_color", Color(0.141, 0.094, 0.086, 0.94))
+	_headline.modulate = Color(1, 1, 1, 0)
+	_headline.visible = false
+	_layer.add_child(_headline)
+
 	_quote = Label.new()
 	_quote.anchor_left = 0.5
 	_quote.anchor_right = 0.5
 	_quote.offset_left = -680.0
 	_quote.offset_right = 680.0
-	_quote.offset_top = 48.0
-	_quote.offset_bottom = 200.0
+	_quote.offset_top = 84.0
+	_quote.offset_bottom = 204.0
 	_quote.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_quote.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_quote.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_quote.add_theme_font_override("font", UI.serif_italic())
-	_quote.add_theme_font_size_override("font_size", 40)
+	_quote.add_theme_font_size_override("font_size", 38)
 	_quote.add_theme_constant_override("outline_size", 10)
-	_quote.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.85))
+	_quote.add_theme_color_override("font_outline_color", Color(0.141, 0.094, 0.086, 0.90))
 	_quote.modulate = Color(1, 1, 1, 0)
 	_quote.visible = false
 	_layer.add_child(_quote)
@@ -131,9 +154,11 @@ func _build_ui() -> void:
 	_restart.offset_bottom = -38.0
 	_restart.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_restart.text = RESTART_TEXT
-	_restart.add_theme_font_override("font", UI.sans_bold())
-	_restart.add_theme_font_size_override("font_size", 24)
+	_restart.add_theme_font_override("font", UI.vt323())
+	_restart.add_theme_font_size_override("font_size", 30)
 	_restart.add_theme_color_override("font_color", Color(1.0, 0.88, 0.48))
+	_restart.add_theme_constant_override("outline_size", 8)
+	_restart.add_theme_color_override("font_outline_color", Color(0.141, 0.094, 0.086, 0.94))
 	_restart.modulate = Color(1, 1, 1, 0)
 	_restart.visible = false
 	_layer.add_child(_restart)
@@ -163,9 +188,41 @@ func _draw_hell_embers() -> void:
 		var prog := fmod(float(s["phase"]) + _hell_t * float(s["speed"]), 1.0)
 		var px := sz.x * float(s["x"]) + sin(_hell_t * 2.2 + float(s["phase"]) * 12.0) * float(s["sway"])
 		var py := sz.y * (1.05 - prog * 1.15)
-		var alpha := sin(prog * PI) * 0.82
-		if alpha > 0.02:
-			_hell_embers.draw_circle(Vector2(px, py), float(s["rad"]), Color(1.0, 0.62, 0.18, alpha))
+		var alpha := sin(prog * PI) * 0.86
+		if alpha <= 0.02:
+			continue
+		var r := float(s["rad"]) * 2.1
+		var ang := sin(_hell_t * 2.8 + float(s["phase"]) * 10.0) * 0.55
+		var ca := cos(ang)
+		var sa := sin(ang)
+
+		var petal_local := [
+			Vector2(0.0, -r * 1.35),
+			Vector2(r * 0.58, -r * 0.25),
+			Vector2(r * 0.44, r * 0.72),
+			Vector2(0.0, r * 1.20),
+			Vector2(-r * 0.44, r * 0.72),
+			Vector2(-r * 0.58, -r * 0.25),
+		]
+		var petal_pts := PackedVector2Array()
+		for lp in petal_local:
+			petal_pts.append(Vector2(px + lp.x * ca - lp.y * sa, py + lp.x * sa + lp.y * ca))
+
+		var inner_local := [
+			Vector2(0.0, -r * 0.72),
+			Vector2(r * 0.28, 0.0),
+			Vector2(0.0, r * 0.75),
+			Vector2(-r * 0.28, 0.0),
+		]
+		var inner_pts := PackedVector2Array()
+		for lp in inner_local:
+			inner_pts.append(Vector2(px + lp.x * ca - lp.y * sa, py + lp.x * sa + lp.y * ca))
+
+		_hell_embers.draw_colored_polygon(petal_pts, Color(0.95, 0.52, 0.18, alpha))
+		_hell_embers.draw_colored_polygon(inner_pts, Color(1.0, 0.85, 0.42, alpha * 0.92))
+		var outline_pts := petal_pts.duplicate()
+		outline_pts.append(petal_pts[0])
+		_hell_embers.draw_polyline(outline_pts, Color(0.141, 0.094, 0.086, alpha * 0.95), 2.0, true)
 
 
 func quote_text() -> String:
@@ -195,12 +252,21 @@ func play(player: Player3D, forced_kind: StringName = &"") -> void:
 	match kind:
 		&"heaven":
 			await _choreo_heaven(player)
+			_headline.add_theme_font_override("font", UI.serif_bold())
+			_headline.add_theme_font_size_override("font_size", 42)
+			_headline.add_theme_color_override("font_color", Color(0.92, 0.97, 1.0))
 			_quote.add_theme_color_override("font_color", Color(0.88, 0.96, 1.0))
 		&"hell":
 			await _choreo_hell(player)
-			_quote.add_theme_color_override("font_color", Color(0.98, 0.78, 0.68))
+			_headline.add_theme_font_override("font", UI.glitch())
+			_headline.add_theme_font_size_override("font_size", 52)
+			_headline.add_theme_color_override("font_color", Color(0.98, 0.56, 0.42))
+			_quote.add_theme_color_override("font_color", Color(0.98, 0.84, 0.74))
 		_:
 			await _choreo_void(player)
+			_headline.add_theme_font_override("font", UI.serif_bold())
+			_headline.add_theme_font_size_override("font_size", 42)
+			_headline.add_theme_color_override("font_color", Color(0.93, 0.91, 0.87))
 			_quote.add_theme_color_override("font_color", Color(0.93, 0.92, 0.90))
 
 	await _reveal_ending_art(kind)
@@ -209,10 +275,13 @@ func play(player: Player3D, forced_kind: StringName = &"") -> void:
 		_hell_3d_node = null
 		_hell_3d_spr = null
 
+	_headline.text = HEADLINES.get(kind, HEADLINES[&"void"])
+	_headline.visible = true
 	_quote.text = QUOTES.get(kind, QUOTES[&"void"])
 	_quote.visible = true
-	var tq := create_tween()
-	tq.tween_property(_quote, "modulate:a", 1.0, 1.4)
+	var tq := create_tween().set_parallel(true)
+	tq.tween_property(_headline, "modulate:a", 1.0, 1.1).set_trans(Tween.TRANS_SINE)
+	tq.tween_property(_quote, "modulate:a", 1.0, 1.4).set_trans(Tween.TRANS_SINE)
 	await tq.finished
 	await get_tree().create_timer(2.4).timeout
 
@@ -221,11 +290,13 @@ func play(player: Player3D, forced_kind: StringName = &"") -> void:
 		var credits: CanvasLayer = CreditsScript.new()
 		credits.start_black = true
 		add_child(credits)
+		_headline.modulate.a = 0.0
 		_quote.modulate.a = 0.0
 		_clear_epilogue()
 		Audio.play_music("credits", 1.6)
 		await credits.roll()
 		credits.queue_free()
+		_headline.modulate.a = 1.0
 		_quote.modulate.a = 1.0
 	else:
 		await _fade_out_epilogue()
@@ -280,6 +351,7 @@ func _choreo_hell(player: Player3D) -> void:
 			fl.position = Vector3(0.0, 1.4, 0.6)
 			_hell_3d_node.add_child(fl)
 
+			# Hand-inked cel ember petals (ZERO SphereMesh!)
 			var ep := CPUParticles3D.new()
 			ep.position = Vector3(0.0, 0.8, 0.0)
 			ep.amount = 26
@@ -291,17 +363,14 @@ func _choreo_hell(player: Player3D) -> void:
 			ep.gravity = Vector3(0.0, 2.2, 0.0)
 			ep.initial_velocity_min = 1.4
 			ep.initial_velocity_max = 3.2
-			var sm := SphereMesh.new()
-			sm.radius = 0.04
-			sm.height = 0.08
-			ep.mesh = sm
-			var pmat := StandardMaterial3D.new()
-			pmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-			pmat.albedo_color = Color(1.0, 0.68, 0.20)
-			pmat.emission_enabled = true
-			pmat.emission = Color(1.0, 0.52, 0.12)
-			pmat.emission_energy_multiplier = 2.6
-			ep.material_override = pmat
+			var qm := QuadMesh.new()
+			qm.size = Vector2(0.14, 0.14)
+			ep.mesh = qm
+			ep.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			ep.material_override = MatLib3D.make_ink_particle_mat(
+				"res://assets/fx/ink_ember.png",
+				Color(1.0, 0.70, 0.24)
+			)
 			ep.emitting = true
 			_hell_3d_node.add_child(ep)
 

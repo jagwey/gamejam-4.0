@@ -1,15 +1,16 @@
 extends Node3D
-## Main 3D Entry Scene for Esinti v3.1 HD-2D:
-##   Undertale 4s Prologue -> Lit Vaulted 3D Anılar Koridoru (3rd-person + 48° Spirit-Sight) ->
-##   Interactive Archangel Q&A -> 5 3D Corridor Echoes -> 4 Animated 3D Hinged Memory Doors ->
-##   4 Fully Enclosed 3D Memory Rooms with Multi-Choice Decisions & 3D Mini-Games ->
-##   Dynamic 3D MirrorPool -> Ending3D with Team's 3 Hand-Drawn Artworks.
+## Main 3D Entry Scene for Esinti v3.4 HD-2D:
+##   Undertale Prologue -> Charcoal-Plum Storybook 3D Anılar Koridoru ->
+##   Interactive Archangel Q&A -> 5 3D Corridor Echoes -> 4-Beat Door Peek + Intro Cinematics ->
+##   4 Seamless 2.5D Memory Rooms + Resolved Corridor Memory Traces ->
+##   Dynamic 3D MirrorPool -> Ending3D.
 
 signal intro_finished
 
 const Stages := preload("res://data/stages.gd")
 const PrologueScript := preload("res://scripts/world/prologue.gd")
 const FeatherHUDScript := preload("res://scripts/ui/feather_hud.gd")
+const MemoryIntroScript := preload("res://scripts/ui/memory_intro_cinematic.gd")
 const END_Z := -84.5
 
 const MEMORY_RES := {
@@ -24,6 +25,12 @@ const DOOR_SPECS := [
 	{"id": &"call",   "z": -56.0, "side": -1},
 	{"id": &"crash",  "z": -70.0, "side":  1},
 ]
+const DOOR_PROX_LEAKS := {
+	&"cat": "meow_weak",
+	&"letter": "paper_flutter",
+	&"call": "phone_vibrate",
+	&"crash": "heartbeat",
+}
 
 @export var skip_intro := false
 
@@ -35,6 +42,7 @@ var mirror_pool: MirrorPool3D
 var room: MemoryRoom3D
 var ending: Ending3D
 var prologue: CanvasLayer
+var intro_cinematic: MemoryIntroCinematic
 var hud: FeatherHUD
 
 var ghost_spawner_enabled := true
@@ -47,6 +55,7 @@ var _t := 0.0
 var _world_env: Environment
 var _sky_mat: ShaderMaterial
 var _tutorial_ghost_spawned := false
+var _door_prox_leak := {}
 
 
 func _ready() -> void:
@@ -81,14 +90,14 @@ func _build_environment() -> void:
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.30, 0.36, 0.52)
-	env.ambient_light_energy = 0.72
+	env.ambient_light_color = Color(0.32, 0.29, 0.38)
+	env.ambient_light_energy = 0.78
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.055, 0.075, 0.160)
+	env.fog_light_color = Color(0.075, 0.065, 0.105)
 	env.fog_density = 0.009
 	env.glow_enabled = true
-	env.glow_intensity = 0.38
-	env.glow_bloom = 0.14
+	env.glow_intensity = 0.16
+	env.glow_bloom = 0.04
 	env.glow_hdr_threshold = 1.15
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	_world_env = env
@@ -97,8 +106,8 @@ func _build_environment() -> void:
 
 	var dir_l := DirectionalLight3D.new()
 	dir_l.rotation_degrees = Vector3(-52, 24, 0)
-	dir_l.light_color = Color(0.78, 0.86, 1.0)
-	dir_l.light_energy = 0.65
+	dir_l.light_color = Color(0.86, 0.84, 0.94)
+	dir_l.light_energy = 0.68
 	dir_l.shadow_enabled = true
 	add_child(dir_l)
 
@@ -194,7 +203,7 @@ func _build_echoes() -> void:
 		},
 		{
 			"id": &"phonebooth", "pos": Vector3(3.35, 0.0, -49.0),
-			"prompt": "Ankesörlü Telefon", "prop": "res://assets/env/echo_phonebooth.png", "sfx": "phone_ring",
+			"prompt": "Ankesörlü Telefon", "prop": "res://assets/env/echo_phonebooth.png", "sfx": "phone_vibrate",
 			"lines": PackedStringArray(["Ahize boşlukta sallanıyor. İçinden hâlâ uzakta bir meşgul sesi geliyor."]),
 			"question": "Ahizeyi yerine koyacak mısın?",
 			"options": ["Yavaşça yerine as", "Olduğu gibi bırak"],
@@ -233,6 +242,10 @@ func _build_ui() -> void:
 	prologue = PrologueScript.new()
 	prologue.name = "Prologue"
 	add_child(prologue)
+
+	intro_cinematic = MemoryIntroScript.new()
+	intro_cinematic.name = "MemoryIntroCinematic"
+	add_child(intro_cinematic)
 
 
 func _on_memory_resolved_world(_id: StringName, _r: bool) -> void:
@@ -290,12 +303,13 @@ func _process(delta: float) -> void:
 	_barrier_cd = maxf(0.0, _barrier_cd - delta)
 	_tick_ghosts(delta)
 
+	MatLib3D.animate_spirit_orbs(get_tree(), _t)
 	for orb in get_tree().get_nodes_in_group("spirit_orbs"):
 		if is_instance_valid(orb) and orb.get_parent() != player.get_parent():
 			var want_sc := 1.48 if player.overhead_active else 1.0
 			orb.scale = orb.scale.lerp(Vector3.ONE * want_sc, delta * 6.0)
 
-	if _ended or room.is_active or _entering_door or prologue.is_playing:
+	if _ended or room.is_active or _entering_door or prologue.is_playing or (intro_cinematic and intro_cinematic.is_playing):
 		return
 
 	if player.global_position.z <= END_Z:
@@ -310,9 +324,14 @@ func _process(delta: float) -> void:
 	if Dialog.is_open or PauseMenu.is_open or player.is_locked():
 		return
 
-	# Gentle unresolved-door barrier
+	# Subtle muffled door proximity sound leak & gentle unresolved-door barrier
 	for d in doors:
 		if not d.resolved:
+			var dist_door := player.global_position.distance_to(d.global_position)
+			if dist_door <= 5.5 and not _door_prox_leak.get(d.memory_id, false):
+				_door_prox_leak[d.memory_id] = true
+				var leak_sfx := String(DOOR_PROX_LEAKS.get(d.memory_id, "whisper"))
+				Audio.play_sfx(leak_sfx, -18.0, 0.92)
 			var dz := player.global_position.z - d.global_position.z
 			if dz < -2.2 and dz > -5.5:
 				player.global_position.z = d.global_position.z - 2.2
@@ -355,7 +374,7 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _ended or room.is_active or _entering_door or prologue.is_playing:
+	if _ended or room.is_active or _entering_door or prologue.is_playing or (intro_cinematic and intro_cinematic.is_playing):
 		return
 	if Dialog.is_open or PauseMenu.is_open or player.is_locked():
 		return
@@ -380,7 +399,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 
 
-## Opens a 3D door with Mullet-MadJack camera dive animation and loads the 3D Memory Room!
+## Opens a 3D door with 4-beat peek choreography, plays MemoryIntroCinematic, and loads the 2.5D Memory Room.
 func open_door(door: MemoryDoor3D) -> void:
 	if _entering_door or door.resolved:
 		return
@@ -392,6 +411,10 @@ func open_door(door: MemoryDoor3D) -> void:
 	await door.play_enter_animation(player)
 
 	corridor.visible = false
+	Audio.stop_ambience(0.6)
+	if intro_cinematic:
+		await intro_cinematic.play_memory_intro(door.memory_id)
+
 	var cfg := Stages.get_stage(door.memory_id)
 	await room.enter_room(door.memory_id, door.data, cfg, player)
 	player.snap_camera()
@@ -407,11 +430,13 @@ func open_door(door: MemoryDoor3D) -> void:
 	room.teardown()
 	corridor.visible = true
 	door.mark_resolved(ok_redeemed)
+	corridor.spawn_memory_trace(door.memory_id, ok_redeemed, door.global_position)
 	player.global_position = Vector3(door.interact_pos().x * 0.65, 0.0, door.global_position.z)
 	player.set_corridor_bounds()
 	player.camera_override = false
 	player.snap_camera()
 	Audio.play_music("void", 1.8)
+	Audio.play_ambience("wind_loop", 1.4)
 
 	if ok_redeemed and door.data.ghosts_on_redeem > 0:
 		queue_ghosts(door.data.ghosts_on_redeem)

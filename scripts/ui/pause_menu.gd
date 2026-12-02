@@ -1,6 +1,7 @@
 extends CanvasLayer
 ## ESC Pause & Settings overlay (autoload "PauseMenu", layer 25).
 ## Can also be opened in settings-only mode from the Title Screen.
+## Styled in warm parchment & #4A3F3B espresso ink with VT323 controls/buttons.
 
 const UI := preload("res://scripts/ui/ui_theme.gd")
 
@@ -14,6 +15,7 @@ var _fullscreen_btn: Button
 var _title_return_btn: Button
 var _sliders := {}
 var _settings_only := false
+var _open_tween: Tween
 
 
 func _ready() -> void:
@@ -26,7 +28,7 @@ func _ready() -> void:
 func _build() -> void:
 	_backdrop = ColorRect.new()
 	_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_backdrop.color = Color(0.02, 0.02, 0.04, 0.78)
+	_backdrop.color = Color(0.055, 0.038, 0.042, 0.78)
 	add_child(_backdrop)
 
 	var center := CenterContainer.new()
@@ -34,32 +36,37 @@ func _build() -> void:
 	add_child(center)
 
 	_panel = PanelContainer.new()
-	_panel.custom_minimum_size = Vector2(610, 0)
-	_panel.add_theme_stylebox_override("panel", UI.make_sketch_box(42, 32))
+	_panel.custom_minimum_size = Vector2(620, 0)
+	_panel.add_theme_stylebox_override("panel", UI.make_parchment_box(42, 32))
+	_panel.resized.connect(func():
+		_panel.pivot_offset = _panel.size * 0.5)
 	center.add_child(_panel)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 16)
+	vbox.add_theme_constant_override("separation", 14)
 	_panel.add_child(vbox)
 
 	_title_lbl = Label.new()
 	_title_lbl.text = "DURAKLATILDI"
 	_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_title_lbl.add_theme_font_override("font", UI.serif_bold())
-	_title_lbl.add_theme_font_size_override("font_size", 38)
-	_title_lbl.add_theme_color_override("font_color", UI.GOLD_BRIGHT)
+	_title_lbl.add_theme_font_size_override("font_size", 36)
+	_title_lbl.add_theme_color_override("font_color", UI.INK_DEEP_LINE)
 	vbox.add_child(_title_lbl)
 
-	vbox.add_child(UI.make_flourish(340.0))
+	vbox.add_child(UI.make_flourish(340.0, Color(0.45, 0.33, 0.18, 0.72)))
 
 	for item in [[&"Music", "Müzik"], [&"SFX", "Ses Efektleri"], [&"Ambience", "Ortam"]]:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 16)
 		var lbl := Label.new()
 		lbl.text = item[1]
-		lbl.custom_minimum_size = Vector2(160, 0)
-		lbl.add_theme_font_size_override("font_size", 22)
+		lbl.custom_minimum_size = Vector2(165, 0)
+		lbl.add_theme_font_override("font", UI.vt323())
+		lbl.add_theme_font_size_override("font_size", 28)
+		lbl.add_theme_color_override("font_color", UI.INK_TEXT)
 		row.add_child(lbl)
+
 		var sl := HSlider.new()
 		sl.min_value = 0.0
 		sl.max_value = 1.0
@@ -78,10 +85,11 @@ func _build() -> void:
 	vbox.add_child(_fullscreen_btn)
 
 	var controls := Label.new()
-	controls.text = "WASD: Yürü   ·   E: Etkileşim\nSol Tık / F: Esinti Formu   ·   TAB / Sağ Tık: Ruh Görüşü"
+	controls.text = "WASD: Yürü   ·   E: Etkileşim   ·   TAB / Sağ Tık: Ruh Görüşü\nSol Tık / F: Esinti Formu   ·   Space / Sol Tık: Rüzgârı Bırak"
 	controls.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	controls.add_theme_font_size_override("font_size", 17)
-	controls.add_theme_color_override("font_color", UI.TEXT_MUTED)
+	controls.add_theme_font_override("font", UI.vt323())
+	controls.add_theme_font_size_override("font_size", 26)
+	controls.add_theme_color_override("font_color", UI.INK_MUTED)
 	vbox.add_child(controls)
 
 	_resume_btn = _style_pause_btn(Button.new())
@@ -97,16 +105,17 @@ func _build() -> void:
 
 func _style_pause_btn(b: Button) -> Button:
 	var empty := StyleBoxEmpty.new()
-	var hov := UI.make_brush_box(28, 10, Color(1.0, 0.90, 0.65, 0.82))
-	b.add_theme_font_override("font", UI.serif_bold())
-	b.add_theme_font_size_override("font_size", 24)
+	var hov := UI.make_parchment_hover(24, 8)
+	b.add_theme_font_override("font", UI.vt323())
+	b.add_theme_font_size_override("font_size", 28)
 	b.add_theme_stylebox_override("normal", empty)
 	b.add_theme_stylebox_override("hover", hov)
 	b.add_theme_stylebox_override("focus", hov)
 	b.add_theme_stylebox_override("pressed", hov)
-	b.add_theme_color_override("font_color", UI.TEXT_IVORY)
-	b.add_theme_color_override("font_hover_color", UI.GOLD_BRIGHT)
-	b.add_theme_color_override("font_focus_color", UI.GOLD_BRIGHT)
+	b.add_theme_color_override("font_color", UI.INK_TEXT)
+	b.add_theme_color_override("font_hover_color", UI.INK_DEEP_LINE)
+	b.add_theme_color_override("font_focus_color", UI.INK_DEEP_LINE)
+	b.add_theme_color_override("font_pressed_color", UI.INK_DEEP_LINE)
 	return b
 
 
@@ -138,6 +147,17 @@ func _open_common(pause_tree: bool) -> void:
 	visible = true
 	if pause_tree:
 		get_tree().paused = true
+	if _open_tween:
+		_open_tween.kill()
+	_backdrop.modulate.a = 0.0
+	_panel.modulate.a = 0.0
+	_panel.pivot_offset = _panel.size * 0.5 if _panel.size.x > 0.0 else Vector2(310.0, 210.0)
+	_panel.scale = Vector2(0.94, 0.94)
+	_open_tween = create_tween().set_parallel(true)
+	_open_tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	_open_tween.tween_property(_backdrop, "modulate:a", 1.0, 0.16).set_trans(Tween.TRANS_SINE)
+	_open_tween.tween_property(_panel, "modulate:a", 1.0, 0.18).set_trans(Tween.TRANS_SINE)
+	_open_tween.tween_property(_panel, "scale", Vector2.ONE, 0.20).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	Audio.play_sfx("ui_select", -8.0)
 	_resume_btn.grab_focus.call_deferred()
 
@@ -146,6 +166,8 @@ func close() -> void:
 	if not is_open:
 		return
 	is_open = false
+	if _open_tween:
+		_open_tween.kill()
 	visible = false
 	Audio.save_settings()
 	if not _settings_only:

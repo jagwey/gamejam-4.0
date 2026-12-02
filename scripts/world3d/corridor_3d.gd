@@ -3,15 +3,20 @@ extends Node3D
 ## Intimate Monumental Gothic Anılar Koridoru (11.4m wide, z = +10 down to z = -90).
 ## Features:
 ##   - Polished obsidian marble floor + woven indigo-gold carpet runner
-##   - Sculpted 3-segment curved Gothic vaulted arch ribs + brass/iron sanctuary lanterns
-##   - Delicate ethereal wisp stepping-stone floor trails blooming cleanly in Overhead Spirit-Sight
-##   - Layered twilight veil Final Threshold Portal (no blinding white rectangle!)
-##   - Soft Fresnel/distance-faded god ray over Baş Melek's 2-tier Sanctuary Dais
+##   - Sculpted 3-segment curved Gothic vaulted arch ribs + hanging wrought-iron parchment lanterns
+##   - Hand-inked floating memory shards & curled ink motes (zero SphereMesh!)
+##   - Solid anti-climb blockers around Archangel dais, MirrorPool posts, and Final Portal pillars
+##   - Non-blocking aftermath keepsakes spawned near resolved doors (`spawn_memory_trace`)
 
 signal archangel_talked
 
 const ARCHANGEL_TEX := "res://assets/npc/archangel_idle.png"
-const VOID_FRAG_TEX := "res://assets/env/void_fragments.png"
+const SHARD_TEXTURES := [
+	"res://assets/fx/memory_shard_0.png",
+	"res://assets/fx/memory_shard_1.png",
+	"res://assets/fx/memory_shard_2.png",
+	"res://assets/fx/memory_shard_3.png",
+]
 const GLOW_TEX := preload("res://assets/fx/glow_soft.png")
 
 var angel_pos := Vector3(0.0, 0.0, -12.0)
@@ -25,6 +30,7 @@ var _trail_mats: Array[StandardMaterial3D] = []
 var _ambient_spirits: Array = []
 var _spirit_sparks: Array[WindNode3D] = []
 var _void_shards: Array = []
+var _memory_traces: Array = []
 var _t := 0.0
 
 
@@ -35,6 +41,12 @@ func _ready() -> void:
 	_build_ambient_spirits()
 	_build_spirit_sparks()
 	_build_final_portal()
+	_build_mirror_pool_post_blockers()
+	# v3.4 high 3/4 camera: arches / hanging lanterns between camera and spirit are cut away by Player3D.
+	for b in _beams:
+		if is_instance_valid(b):
+			b.add_to_group("cutaway")
+			b.set_meta("overhead_hide", true)
 
 
 func _build_corridor_architecture() -> void:
@@ -43,7 +55,19 @@ func _build_corridor_architecture() -> void:
 	var stone_mat := MatLib3D.stone_arch_mat()
 	var iron_mat := MatLib3D.dark_iron_mat()
 	var brass_mat := MatLib3D.brass_mat()
-	var strip_mat := MatLib3D.stylized_mat("corridor_strip", "", Color(0.58, 0.78, 1.0), Vector3.ONE, 0.2, 0.0, Color(0.46, 0.72, 1.0), 1.4)
+	var parchment_mat := MatLib3D.stylized_mat(
+		"corridor_parchment_lantern",
+		"",
+		Color(0.96, 0.87, 0.70),
+		Vector3.ONE,
+		0.78,
+		0.0,
+		Color(0.96, 0.76, 0.44),
+		0.38,
+		false,
+		0.014,
+		MatLib3D.ESPRESSO_INK
+	)
 
 	# 11.4m wide obsidian stone floor slab
 	var floor_mesh := MeshInstance3D.new()
@@ -82,7 +106,7 @@ func _build_corridor_architecture() -> void:
 		wall_body.add_child(cs)
 	add_child(wall_body)
 
-	# 12 sculpted Gothic arched bays with iron-bracketed brass sanctuary lanterns
+	# 12 sculpted Gothic arched bays with iron-bracketed lanterns & overhead hanging parchment lanterns
 	for idx in 12:
 		var z_pos := 4.0 - float(idx) * 8.2
 		for sx in [-5.05, 5.05]:
@@ -98,7 +122,7 @@ func _build_corridor_architecture() -> void:
 			cap.position = Vector3(sx, 5.75, z_pos)
 			add_child(cap)
 
-			# Sculpted wrought-iron bracket + brass cap + soft lantern core
+			# Sculpted wrought-iron bracket + brass cap + wind-ignitable lantern core
 			if idx % 2 == 0:
 				var sign_in := -1.0 if sx > 0 else 1.0
 				var arm := MatLib3D.make_ink_box(Vector3(0.42, 0.07, 0.07), iron_mat, 0.0)
@@ -109,8 +133,12 @@ func _build_corridor_architecture() -> void:
 				cap_top.position = Vector3(sx + sign_in * 0.56, 2.58, z_pos)
 				add_child(cap_top)
 
+				var cap_bot := MatLib3D.make_ink_box(Vector3(0.24, 0.06, 0.24), iron_mat, 0.0)
+				cap_bot.position = Vector3(sx + sign_in * 0.56, 2.26, z_pos)
+				add_child(cap_bot)
+
 				var wnode := WindNode3D.new()
-				wnode.name = "Lantern_%d_%s" % [idx, sx]
+				wnode.name = "Lantern_%d_%s" % [idx, "L" if sx < 0.0 else "R"]
 				wnode.position = Vector3(sx + sign_in * 0.56, 2.42, z_pos)
 				add_child(wnode)
 
@@ -120,15 +148,15 @@ func _build_corridor_architecture() -> void:
 				lm.bottom_radius = 0.09
 				lm.height = 0.24
 				lan.mesh = lm
-				var lcol := Color(1.0, 0.84, 0.48) if (idx % 4 == 0) else Color(0.55, 0.82, 1.0)
+				var lcol := Color(1.0, 0.84, 0.48) if (idx % 4 == 0) else Color(0.76, 0.86, 0.98)
 				var lmat := StandardMaterial3D.new()
 				lmat.diffuse_mode = BaseMaterial3D.DIFFUSE_BURLEY
 				lmat.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
 				lmat.albedo_color = lcol
-				lmat.roughness = 0.22
+				lmat.roughness = 0.26
 				lmat.emission_enabled = true
 				lmat.emission = lcol
-				lmat.emission_energy_multiplier = 0.85
+				lmat.emission_energy_multiplier = 0.72
 				lan.material_override = lmat
 				wnode.add_child(lan)
 				wnode.setup_lantern(lmat, lcol)
@@ -151,36 +179,33 @@ func _build_corridor_architecture() -> void:
 		add_child(keystone)
 		_beams.append(keystone)
 
+		# Hanging wrought-iron parchment lantern suspended beneath alternate keystones (replaces neon strips!)
 		if idx % 2 == 0:
-			var lbar := MeshInstance3D.new()
-			var lm2 := BoxMesh.new()
-			lm2.size = Vector3(2.6, 0.06, 0.12)
-			lbar.mesh = lm2
-			lbar.position = Vector3(0.0, 6.56, z_pos)
-			lbar.material_override = strip_mat
-			add_child(lbar)
-			_beams.append(lbar)
+			var hang := _build_hanging_parchment_lantern(iron_mat, brass_mat, parchment_mat)
+			hang.position = Vector3(0.0, 6.60, z_pos)
+			add_child(hang)
+			_beams.append(hang)
 
 			var ol := OmniLight3D.new()
-			ol.light_color = Color(0.58, 0.74, 1.0)
-			ol.light_energy = 1.65
-			ol.omni_range = 12.0
-			ol.position = Vector3(0.0, 5.4, z_pos)
+			ol.light_color = Color(0.98, 0.82, 0.58)
+			ol.light_energy = 1.15
+			ol.omni_range = 11.5
+			ol.position = Vector3(0.0, 5.15, z_pos)
 			add_child(ol)
 
-	# Delicate glowing ethereal wisp-dot paths on the stone toward each door (NO harsh yellow stripes!)
+	# Delicate glowing ethereal wisp-dot paths on the stone toward each door
 	for door_spec in [[-1.0, -24.0, true], [1.0, -40.0, false], [-1.0, -56.0, true], [1.0, -70.0, false]]:
 		var sx_dir: float = door_spec[0]
 		var dz: float = door_spec[1]
 		var is_gold: bool = door_spec[2]
-		var tcol := Color(1.0, 0.86, 0.44) if is_gold else Color(0.45, 0.84, 1.0)
+		var tcol := Color(1.0, 0.86, 0.44) if is_gold else Color(0.62, 0.84, 0.98)
 		var tmat := StandardMaterial3D.new()
 		tmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		tmat.albedo_texture = GLOW_TEX
 		tmat.albedo_color = Color(tcol.r, tcol.g, tcol.b, 0.24)
 		tmat.emission_enabled = true
 		tmat.emission = tcol
-		tmat.emission_energy_multiplier = 1.3
+		tmat.emission_energy_multiplier = 1.15
 		tmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		tmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 		tmat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
@@ -198,24 +223,95 @@ func _build_corridor_architecture() -> void:
 			add_child(dot)
 
 
+func _build_hanging_parchment_lantern(iron_mat: Material, brass_mat: Material, parchment_mat: Material) -> Node3D:
+	var root := Node3D.new()
+
+	# Wrought-iron suspension rod/chain descending from keystone
+	var chain := MatLib3D.make_ink_box(Vector3(0.055, 0.72, 0.055), iron_mat, 0.0)
+	chain.position = Vector3(0.0, -0.36, 0.0)
+	root.add_child(chain)
+
+	var ring := MatLib3D.make_ink_box(Vector3(0.14, 0.09, 0.14), brass_mat, 0.0)
+	ring.position = Vector3(0.0, -0.72, 0.0)
+	root.add_child(ring)
+
+	# Flared wrought-iron lantern hood
+	var hood := MeshInstance3D.new()
+	var hm := CylinderMesh.new()
+	hm.top_radius = 0.09
+	hm.bottom_radius = 0.28
+	hm.height = 0.14
+	hm.radial_segments = 12
+	hood.mesh = hm
+	hood.position = Vector3(0.0, -0.82, 0.0)
+	hood.material_override = iron_mat
+	root.add_child(hood)
+
+	# Warm parchment cylindrical shade (esinti_toon + espresso outline, no neon!)
+	var body := MeshInstance3D.new()
+	var bm := CylinderMesh.new()
+	bm.top_radius = 0.20
+	bm.bottom_radius = 0.17
+	bm.height = 0.42
+	bm.radial_segments = 14
+	body.mesh = bm
+	body.position = Vector3(0.0, -1.08, 0.0)
+	body.material_override = parchment_mat
+	root.add_child(body)
+
+	# 4 wrought-iron cage ribs framing the parchment cylinder
+	for a_deg in [45.0, 135.0, 225.0, 315.0]:
+		var ang := deg_to_rad(a_deg)
+		var rib := MatLib3D.make_ink_box(Vector3(0.036, 0.46, 0.036), iron_mat, 0.0)
+		rib.position = Vector3(cos(ang) * 0.205, -1.08, sin(ang) * 0.205)
+		root.add_child(rib)
+
+	# Bottom wrought-iron collar & brass finial
+	var foot := MeshInstance3D.new()
+	var fm := CylinderMesh.new()
+	fm.top_radius = 0.22
+	fm.bottom_radius = 0.10
+	fm.height = 0.10
+	fm.radial_segments = 12
+	foot.mesh = fm
+	foot.position = Vector3(0.0, -1.32, 0.0)
+	foot.material_override = iron_mat
+	root.add_child(foot)
+
+	var finial := MatLib3D.make_ink_box(Vector3(0.09, 0.10, 0.09), brass_mat, 0.0)
+	finial.position = Vector3(0.0, -1.41, 0.0)
+	root.add_child(finial)
+	return root
+
+
 func _build_dreamscape_ruins() -> void:
-	# Push void ruins far into misty night horizon so starry_sky.gdshader shines cleanly
-	var frag_tex: Texture2D = load(VOID_FRAG_TEX) as Texture2D if ResourceLoader.exists(VOID_FRAG_TEX) else null
-	if frag_tex:
-		for i in 12:
+	# Individual hand-drawn keepsake shards floating far in the misty twilight horizon
+	var shard_texs: Array[Texture2D] = []
+	for p in SHARD_TEXTURES:
+		var t: Texture2D = MatLib3D._tex(p)
+		if t:
+			shard_texs.append(t)
+
+	if not shard_texs.is_empty():
+		for i in 16:
 			var sp := Sprite3D.new()
-			sp.texture = frag_tex
-			sp.pixel_size = 0.011 + float(i % 3) * 0.004
+			sp.texture = shard_texs[i % shard_texs.size()]
+			sp.pixel_size = 0.011 + float(i % 3) * 0.003
 			sp.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-			sp.modulate = Color(0.28, 0.38, 0.66, 0.24)
-			var sx := (-16.0 - (i % 3) * 4.2) if (i % 2 == 0) else (16.0 + (i % 3) * 4.2)
-			var sy := -1.0 + float(i % 4) * 2.4
-			var sz := -5.0 - float(i) * 6.5
+			sp.shaded = false
+			sp.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+			sp.modulate = Color(0.90, 0.88, 0.96, 0.44)
+			var sx := (-15.5 - (i % 3) * 4.2) if (i % 2 == 0) else (15.5 + (i % 3) * 4.2)
+			var sy := -0.5 + float(i % 4) * 2.2
+			var sz := -5.0 - float(i) * 5.2
 			sp.position = Vector3(sx, sy, sz)
 			add_child(sp)
 			_void_shards.append({"node": sp, "base_y": sy, "phase": float(i) * 0.9})
 
+	# Hand-inked curled drifting ink motes (ZERO SphereMesh!)
 	var mist := CPUParticles3D.new()
+	mist.name = "DreamscapeMotes"
 	mist.position = Vector3(0, 1.6, -40.0)
 	mist.amount = 65
 	mist.lifetime = 6.5
@@ -226,17 +322,14 @@ func _build_dreamscape_ruins() -> void:
 	mist.gravity = Vector3.ZERO
 	mist.initial_velocity_min = 0.15
 	mist.initial_velocity_max = 0.42
-	var pm := SphereMesh.new()
-	pm.radius = 0.036
-	pm.height = 0.072
+	var pm := QuadMesh.new()
+	pm.size = Vector2(0.11, 0.11)
 	mist.mesh = pm
-	var pmat := StandardMaterial3D.new()
-	pmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	pmat.albedo_color = Color(0.68, 0.82, 1.0, 0.36)
-	pmat.emission_enabled = true
-	pmat.emission = Color(0.68, 0.82, 1.0)
-	pmat.emission_energy_multiplier = 1.2
-	mist.material_override = pmat
+	mist.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mist.material_override = MatLib3D.make_ink_particle_mat(
+		"res://assets/fx/ink_mote.png",
+		Color(0.84, 0.88, 0.96, 0.45)
+	)
 	mist.emitting = true
 	add_child(mist)
 
@@ -276,6 +369,9 @@ func _build_archangel() -> void:
 	trim_ring.material_override = brass_mat
 	add_child(trim_ring)
 
+	# Anti-climb solid blocker keeping front approach (z = -9.8, dist = 2.2m <= 3.4m) & side lanes clear
+	MatLib3D.add_solid_blocker(self, angel_pos + Vector3(0.0, 0.0, -0.4), Vector2(3.6, 3.2))
+
 	var angel_node := MatLib3D.make_sprite3d(ARCHANGEL_TEX, Vector2(512, 768), 3.75, 4.0, false, true)
 	angel_node.position = angel_pos + Vector3(0, 0.30, -0.45)
 	add_child(angel_node)
@@ -285,7 +381,7 @@ func _build_archangel() -> void:
 	sp.position = angel_pos + Vector3(0, 5.8, 1.5)
 	sp.transform.basis = Basis.looking_at(Vector3(0.0, -5.2, -1.9).normalized(), Vector3.UP)
 	sp.light_color = Color(1.0, 0.88, 0.56)
-	sp.light_energy = 5.0
+	sp.light_energy = 4.5
 	sp.spot_range = 11.0
 	sp.spot_angle = 40.0
 	sp.shadow_enabled = true
@@ -344,6 +440,7 @@ func _build_final_portal() -> void:
 		var b := MatLib3D.make_ink_box(Vector3(1.15, 0.36, 1.15), brass, 0.0)
 		b.position = Vector3(sx, 0.18, z_end)
 		add_child(b)
+		MatLib3D.add_solid_blocker(self, Vector3(sx, 0.0, z_end), Vector2(1.05, 1.05))
 	var top := MatLib3D.make_ink_box(Vector3(7.9, 0.80, 1.10), stone, 0.0)
 	top.position = Vector3(0, 6.45, z_end)
 	add_child(top)
@@ -352,10 +449,10 @@ func _build_final_portal() -> void:
 	var gmat := StandardMaterial3D.new()
 	gmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	gmat.albedo_texture = GLOW_TEX
-	gmat.albedo_color = Color(0.68, 0.84, 1.0, 0.52)
+	gmat.albedo_color = Color(0.76, 0.84, 0.96, 0.48)
 	gmat.emission_enabled = true
-	gmat.emission = Color(0.64, 0.82, 1.0)
-	gmat.emission_energy_multiplier = 1.45
+	gmat.emission = Color(0.72, 0.82, 0.96)
+	gmat.emission_energy_multiplier = 1.25
 	gmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	gmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	gmat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
@@ -378,8 +475,8 @@ func _build_final_portal() -> void:
 
 	var ol := OmniLight3D.new()
 	ol.position = Vector3(0, 3.0, z_end + 1.8)
-	ol.light_color = Color(0.74, 0.88, 1.0)
-	ol.light_energy = 2.8
+	ol.light_color = Color(0.84, 0.88, 0.98)
+	ol.light_energy = 2.4
 	ol.omni_range = 12.0
 	add_child(ol)
 
@@ -391,8 +488,69 @@ func _build_final_portal() -> void:
 	lbl.font_size = 44
 	lbl.modulate = Color(0.95, 0.94, 0.92)
 	lbl.outline_size = 12
-	lbl.outline_modulate = Color(0.02, 0.02, 0.04, 0.95)
+	lbl.outline_modulate = Color(0.141, 0.094, 0.086, 0.94)
 	add_child(lbl)
+
+
+func _build_mirror_pool_post_blockers() -> void:
+	# Block only the 4 MirrorPool corner lantern bollards so side lanes (|x| > 3.6) and center remain walkable
+	for cx in [-3.35, 3.35]:
+		for cz in [-2.55, 2.55]:
+			MatLib3D.add_solid_blocker(self, Vector3(cx, 0.0, -78.0 + cz), Vector2(0.65, 0.65))
+
+
+func spawn_memory_trace(memory_id: StringName, redeemed: bool, door_pos: Vector3) -> void:
+	var tname := "MemoryTrace_%s" % String(memory_id)
+	var old := get_node_or_null(tname)
+	if old and is_instance_valid(old):
+		for idx in range(_memory_traces.size() - 1, -1, -1):
+			var item: Dictionary = _memory_traces[idx]
+			if item.get("owner") == old:
+				_memory_traces.remove_at(idx)
+		remove_child(old)
+		old.queue_free()
+
+	var trace_root := Node3D.new()
+	trace_root.name = tname
+	var dir_x := -1.0 if door_pos.x > 0.0 else 1.0
+	trace_root.position = door_pos + Vector3(dir_x * 1.4, 0.0, 0.6)
+	add_child(trace_root)
+
+	var prop_node: Node3D = null
+	match memory_id:
+		&"cat":
+			var p_cat := "res://assets/memories/cat/bowl.png" if redeemed else "res://assets/fx/memory_shard_0.png"
+			prop_node = MatLib3D.make_prop_sprite3d(p_cat, 0.44, BaseMaterial3D.BILLBOARD_FIXED_Y, true, false)
+		&"letter":
+			var p_let := "res://assets/memories/letter/letter.png" if redeemed else "res://assets/fx/memory_shard_1.png"
+			prop_node = MatLib3D.make_prop_sprite3d(p_let, 0.42, BaseMaterial3D.BILLBOARD_FIXED_Y, true, false)
+		&"call":
+			var phone_path := "res://assets/memories/call/phone.png"
+			if ResourceLoader.exists(phone_path):
+				prop_node = MatLib3D.make_sprite3d(phone_path, Vector2(128, 128), 0.46, 0.0, false, true)
+				var spr := prop_node.get_node_or_null("Sprite3D") as Sprite3D
+				if spr:
+					spr.frame = 1 if redeemed else 2
+			else:
+				var p_call := "res://assets/env/echo_phonebooth.png" if redeemed else "res://assets/fx/memory_shard_2.png"
+				prop_node = MatLib3D.make_prop_sprite3d(p_call, 0.50, BaseMaterial3D.BILLBOARD_FIXED_Y, true, false)
+		_:
+			var p_cr := "res://assets/fx/memory_shard_2.png" if redeemed else "res://assets/fx/memory_shard_3.png"
+			prop_node = MatLib3D.make_prop_sprite3d(p_cr, 0.48, BaseMaterial3D.BILLBOARD_FIXED_Y, true, false)
+
+	if prop_node:
+		prop_node.position = Vector3(0.0, 0.05, 0.0)
+		trace_root.add_child(prop_node)
+		_memory_traces.append({
+			"owner": trace_root,
+			"node": prop_node,
+			"base_y": 0.05,
+			"phase": randf() * TAU,
+		})
+
+	var wisp := MatLib3D.make_spirit_orb(redeemed, 0.12, not redeemed)
+	wisp.position = Vector3(dir_x * 0.28, 0.62, 0.0)
+	trace_root.add_child(wisp)
 
 
 func set_overhead_mode(on: bool) -> void:
@@ -406,7 +564,7 @@ func set_overhead_mode(on: bool) -> void:
 	for tm in _trail_mats:
 		if tm:
 			tm.albedo_color.a = 0.72 if on else 0.22
-			tm.emission_energy_multiplier = 2.6 if on else 1.25
+			tm.emission_energy_multiplier = 2.4 if on else 1.15
 	for spk in _spirit_sparks:
 		if is_instance_valid(spk):
 			spk.set_overhead(on)
@@ -476,6 +634,8 @@ func trigger_archangel_dialogue(player: Node3D) -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
+	MatLib3D.animate_spirit_orbs(get_tree(), _t)
+
 	if _angel_spr and _angel_spr.hframes > 1:
 		_angel_spr.frame = int(_t * 4.5) % _angel_spr.hframes
 	if _angel_marker and _angel_marker.visible:
@@ -492,3 +652,7 @@ func _process(delta: float) -> void:
 		var n: Sprite3D = sh["node"]
 		if is_instance_valid(n):
 			n.position.y = float(sh["base_y"]) + sin(_t * 0.55 + float(sh["phase"])) * 0.55
+	for tr in _memory_traces:
+		var pn: Node3D = tr["node"]
+		if is_instance_valid(pn):
+			pn.position.y = float(tr["base_y"]) + sin(_t * 2.0 + float(tr["phase"])) * 0.05

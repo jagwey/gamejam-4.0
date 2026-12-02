@@ -1,10 +1,9 @@
 class_name MemoryRoom3D
 extends Node3D
-## Seamless Zero-Skew 2.5D Memory Room at STAGE_ORIGIN (Vector3(140, 0, 0)).
+## v3.4 Real 3D cutaway Memory Room at STAGE_ORIGIN (Vector3(140, 0, 0)).
+##   - Open-front dollhouse diorama (floor slab, back wall, stepped side walls, props,
+##     SolidBlocker colliders) seen through the same 44° 3/4 camera as the corridor
 ## Features:
-##   - Pure hand-drawn 16:9 bg.png backdrop with zero-pitch/zero-roll FOV 34° camera
-##     (no clashing 3D walls, corner pilasters, double desks, double pub tables, or double roads)
-##   - Real painted-landmark alignment for all actors, clues, and 3D/2.5D minigames
 ##   - In-room TAB Spirit-Sight clue boost + Esinti Wind sweeps for letter/call minigames
 ##   - Depth-test-disabled speech bubbles and synchronized 4-expression dialogue drama
 
@@ -172,6 +171,7 @@ func teardown() -> void:
 	_hazard_light = null
 	_focal_marker = null
 	_bg_mat = null
+	_set_hud_objective_visible(true)
 	if _room_hud and is_instance_valid(_room_hud):
 		_room_hud.queue_free()
 	_room_hud = null
@@ -198,22 +198,8 @@ func _build_base_enclosure(cfg: Dictionary) -> void:
 		walls.add_child(cs)
 	_room_root.add_child(walls)
 
-	var bg_path := String(cfg.get("bg", ""))
-	if bg_path != "" and ResourceLoader.exists(bg_path):
-		var back := MeshInstance3D.new()
-		back.name = "Backdrop25D"
-		var qm := QuadMesh.new()
-		qm.size = Vector2(20.8, 11.7)
-		back.mesh = qm
-		back.position = Vector3(0.0, 2.65, -4.8)
-		back.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_bg_mat = StandardMaterial3D.new()
-		_bg_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_bg_mat.albedo_texture = load(bg_path) as Texture2D
-		_bg_mat.albedo_color = Color(0.96, 0.96, 0.96)
-		_bg_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-		back.material_override = _bg_mat
-		_room_root.add_child(back)
+	# v3.4: real 3D cutaway diorama (no painted Backdrop25D quad)
+	_build_room_shell(active_id)
 
 	var sky_col: Color = cfg.get("mood_tint", Color.WHITE)
 	var sun := DirectionalLight3D.new()
@@ -243,9 +229,9 @@ func _make_weather(kind: String, room_id: StringName) -> CPUParticles3D:
 	match kind:
 		"rain", "storm":
 			if room_id == &"letter":
-				p.position = Vector3(-4.6, 4.4, -0.6)
+				p.position = Vector3(-6.2, 4.4, -0.6)
 				p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-				p.emission_box_extents = Vector3(1.4, 0.25, 1.8)
+				p.emission_box_extents = Vector3(0.55, 0.25, 2.2)
 				p.amount = 42
 			else:
 				p.position = Vector3(0.0, 5.2, -0.4)
@@ -277,7 +263,7 @@ func _make_weather(kind: String, room_id: StringName) -> CPUParticles3D:
 			sm.radius = 0.26
 			sm.height = 0.52
 			p.mesh = sm
-			mat.albedo_color = Color(0.78, 0.34, 0.65, 0.07)
+			mat.albedo_color = Color(0.78, 0.34, 0.65, 0.035)
 		_:
 			p.position = Vector3(0.0, 2.2, -0.4)
 			p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
@@ -299,6 +285,326 @@ func _make_weather(kind: String, room_id: StringName) -> CPUParticles3D:
 	p.material_override = mat
 	p.emitting = true
 	return p
+
+
+func _set_hud_objective_visible(show_it: bool) -> void:
+	if not is_inside_tree():
+		return
+	var fh := get_tree().get_first_node_in_group("feather_hud")
+	if fh and fh.has_method("set_objective_visible"):
+		fh.set_objective_visible(show_it)
+
+
+# ------------------------------------------------------------------ v3.4 Real 3D Cutaway Diorama
+const T3D := "res://assets/textures3d/"
+const ROOM_W := 11.4          # floor slab width (x)
+const ROOM_BACK_Z := -2.85    # back wall centre
+const WALL_H := 3.2
+const SIDE_X := 5.35
+
+
+func _rmat(key: String, tex: String, tint: Color, uv: Vector3, ink: float = 0.0) -> Material:
+	return MatLib3D.stylized_mat("room34_" + key, (T3D + tex) if tex != "" else "", tint, uv,
+		0.7, 0.0, Color.BLACK, 0.0, false, ink)
+
+
+func _glow_mat(key: String, col: Color, energy: float = 2.2) -> Material:
+	return MatLib3D.stylized_mat("room34_glow_" + key, "", col, Vector3.ONE, 0.5, 0.0, col, energy, false, 0.0)
+
+
+func _rbox(size: Vector3, mat: Material, pos: Vector3, trim: float = 0.012, rot_y: float = 0.0) -> Node3D:
+	var b := MatLib3D.make_ink_box(size, mat, trim)
+	b.position = pos
+	b.rotation_degrees.y = rot_y
+	_room_root.add_child(b)
+	return b
+
+
+func _rcyl(top_r: float, bot_r: float, h: float, mat: Material, pos: Vector3) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = top_r
+	cm.bottom_radius = bot_r
+	cm.height = h
+	cm.radial_segments = 14
+	mi.mesh = cm
+	mi.material_override = mat
+	mi.position = pos
+	_room_root.add_child(mi)
+	return mi
+
+
+func _rsphere(r: float, mat: Material, pos: Vector3, squash: float = 1.0) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = r
+	sm.height = r * 2.0
+	sm.radial_segments = 14
+	sm.rings = 8
+	mi.mesh = sm
+	mi.material_override = mat
+	mi.position = pos
+	mi.scale = Vector3(1.0, squash, 1.0)
+	_room_root.add_child(mi)
+	return mi
+
+
+var _blocker_n := 0
+
+
+func _block(local_pos: Vector3, footprint: Vector2) -> void:
+	var sb := MatLib3D.add_solid_blocker(null, local_pos, footprint)
+	_blocker_n += 1
+	sb.name = "SolidBlocker%d" % _blocker_n
+	_room_root.add_child(sb)
+
+
+## Builds an open-front dollhouse room: thick floor slab, back wall, stepped side
+## walls (tall at the back, low in front) with dark cut-section caps, so the
+## 44° 3/4 camera never has a wall between itself and the player.
+func _build_room_shell(room_id: StringName) -> void:
+	var ink := MatLib3D.ink_trim_mat()
+	if room_id == &"crash":
+		_build_crash_set()
+		return
+
+	var floor_mat: Material
+	var wall_mat: Material
+	var side_mat: Material
+	var base_col := Color(0.30, 0.22, 0.18)
+	match room_id:
+		&"cat":
+			floor_mat = _rmat("cat_floor", "alley_cobble.png", Color(0.96, 0.90, 0.84), Vector3(21, 8, 1))
+			wall_mat = _rmat("cat_wall", "alley_plaster.png", Color(0.94, 0.84, 0.76), Vector3(12, 3.2, 1), 0.013)
+			side_mat = _rmat("cat_side", "alley_plaster.png", Color(0.88, 0.78, 0.72), Vector3(6, 3.2, 1), 0.013)
+			base_col = Color(0.42, 0.33, 0.28)
+		&"letter":
+			floor_mat = _rmat("letter_floor", "class_parquet.png", Color(0.96, 0.92, 0.86), Vector3(18, 7, 1))
+			wall_mat = _rmat("letter_wall", "class_wall.png", Color.WHITE, Vector3(10, 3, 1), 0.013)
+			side_mat = _rmat("letter_side", "class_wall.png", Color(0.94, 0.94, 0.98), Vector3(5, 3, 1), 0.013)
+			base_col = Color(0.36, 0.26, 0.20)
+		_:
+			floor_mat = _rmat("call_floor", "bar_wood.png", Color(0.92, 0.84, 0.80), Vector3(18, 7, 1))
+			wall_mat = _rmat("call_wall", "bar_brick.png", Color(0.90, 0.78, 0.78), Vector3(12, 3.4, 1), 0.013)
+			side_mat = _rmat("call_side", "bar_brick.png", Color(0.80, 0.68, 0.72), Vector3(6, 3.4, 1), 0.013)
+			base_col = Color(0.16, 0.10, 0.12)
+
+	# Floor slab (cut edge visible at the front)
+	_rbox(Vector3(ROOM_W, 0.4, 5.6), floor_mat, Vector3(0.0, -0.2, -0.35), 0.014)
+	# Back wall + cut cap + skirting
+	_rbox(Vector3(ROOM_W, WALL_H + 0.2, 0.3), wall_mat, Vector3(0.0, (WALL_H + 0.2) * 0.5, ROOM_BACK_Z))
+	_rbox(Vector3(ROOM_W + 0.02, 0.08, 0.32), ink, Vector3(0.0, WALL_H + 0.24, ROOM_BACK_Z), 0.0)
+	var base_mat := _rmat("base_" + String(room_id), "", base_col, Vector3.ONE, 0.01)
+	_rbox(Vector3(ROOM_W - 0.6, 0.2, 0.06), base_mat, Vector3(0.0, 0.1, ROOM_BACK_Z + 0.18), 0.0)
+
+	# Stepped side walls: tall back part, low front part (dollhouse cutaway)
+	for sx in [-SIDE_X, SIDE_X]:
+		var is_letter_window_wall: bool = room_id == &"letter" and sx < 0.0
+		if is_letter_window_wall:
+			_build_window_wall(side_mat, ink)
+		else:
+			_rbox(Vector3(0.3, WALL_H, 3.2), side_mat, Vector3(sx, WALL_H * 0.5, -1.4))
+			_rbox(Vector3(0.32, 0.08, 3.22), ink, Vector3(sx, WALL_H + 0.04, -1.4), 0.0)
+		# Stepped cut toward the camera: mid step, then low front parapet
+		_rbox(Vector3(0.3, 2.0, 0.7), side_mat, Vector3(sx, 1.0, 0.55))
+		_rbox(Vector3(0.32, 0.08, 0.72), ink, Vector3(sx, 2.04, 0.55), 0.0)
+		_rbox(Vector3(0.3, 0.9, 1.3), side_mat, Vector3(sx, 0.45, 1.55))
+		_rbox(Vector3(0.32, 0.08, 1.32), ink, Vector3(sx, 0.94, 1.55), 0.0)
+
+	match room_id:
+		&"cat":
+			_build_cat_set()
+		&"letter":
+			_build_letter_set()
+		_:
+			_build_call_set()
+
+
+func _build_window_wall(side_mat: Material, ink: Material) -> void:
+	var x := -SIDE_X
+	_rbox(Vector3(0.3, 0.95, 3.2), side_mat, Vector3(x, 0.475, -1.4))
+	_rbox(Vector3(0.3, 0.75, 3.2), side_mat, Vector3(x, WALL_H - 0.375, -1.4))
+	for pz in [-2.85, -1.4, 0.05]:
+		_rbox(Vector3(0.3, 1.5, 0.3), side_mat, Vector3(x, 1.7, pz))
+	_rbox(Vector3(0.32, 0.08, 3.22), ink, Vector3(x, WALL_H + 0.04, -1.4), 0.0)
+	var glass := StandardMaterial3D.new()
+	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	glass.albedo_color = Color(0.62, 0.80, 1.0, 0.22)
+	for gz in [-2.125, -0.675]:
+		_rbox(Vector3(0.04, 1.5, 1.15), glass, Vector3(x, 1.7, gz), 0.0)
+		_rbox(Vector3(0.06, 0.05, 1.15), ink, Vector3(x + 0.04, 1.7, gz), 0.0)
+		_rbox(Vector3(0.36, 0.06, 1.2), _rmat("sill", "wood_oak.png", Color(0.9, 0.82, 0.74), Vector3.ONE, 0.01), Vector3(x + 0.05, 0.98, gz), 0.0)
+
+
+func _build_cat_set() -> void:
+	var wood := MatLib3D.wood_desk_mat()
+	var ink := MatLib3D.ink_trim_mat()
+	# Apartment door + stoop + lamp
+	_rbox(Vector3(1.5, 2.5, 0.1), _rmat("cat_doorframe", "", Color(0.34, 0.24, 0.20), Vector3.ONE, 0.012), Vector3(1.2, 1.25, -2.66))
+	_rbox(Vector3(1.2, 2.3, 0.06), _rmat("cat_door", "wood_oak.png", Color(0.56, 0.36, 0.30), Vector3(1, 2, 1), 0.012), Vector3(1.2, 1.15, -2.6))
+	_rbox(Vector3(1.8, 0.16, 0.5), _rmat("cat_step", "alley_plaster.png", Color(0.72, 0.66, 0.62), Vector3.ONE, 0.012), Vector3(1.2, 0.08, -2.45))
+	_rsphere(0.12, _glow_mat("cat_lamp", Color(1.0, 0.78, 0.44), 2.6), Vector3(1.2, 2.72, -2.55))
+	# Shuttered windows
+	for wx in [-2.4, 3.7]:
+		_rbox(Vector3(1.1, 1.2, 0.08), _glow_mat("cat_window", Color(1.0, 0.80, 0.50), 0.9), Vector3(wx, 2.05, -2.68), 0.012)
+		_rbox(Vector3(1.16, 0.06, 0.1), ink, Vector3(wx, 2.05, -2.62), 0.0)
+		_rbox(Vector3(0.06, 1.2, 0.1), ink, Vector3(wx, 2.05, -2.62), 0.0)
+		for sh in [-0.78, 0.78]:
+			_rbox(Vector3(0.42, 1.3, 0.06), _rmat("cat_shutter", "", Color(0.32, 0.46, 0.40), Vector3.ONE, 0.012), Vector3(wx + sh, 2.05, -2.62))
+	# Flower pots (clue "Saksılara Bak")
+	var terracotta := _rmat("cat_pot", "", Color(0.74, 0.40, 0.28), Vector3.ONE, 0.012)
+	var leaf := MatLib3D.foliage_mat(Color(0.30, 0.50, 0.30))
+	var bloom := _rmat("cat_bloom", "", Color(0.92, 0.42, 0.62), Vector3.ONE, 0.008)
+	for px in [-4.55, -3.85, -3.15]:
+		_rcyl(0.26, 0.19, 0.48, terracotta, Vector3(px, 0.24, -2.4))
+		_rsphere(0.33, leaf, Vector3(px, 0.66, -2.4), 0.8)
+		_rsphere(0.08, bloom, Vector3(px - 0.12, 0.86, -2.25))
+		_rsphere(0.07, bloom, Vector3(px + 0.14, 0.82, -2.3))
+	_block(Vector3(-3.85, 0.0, -2.42), Vector2(2.0, 0.55))
+	# Trash bin (clue "Çöp Kutusuna Bak")
+	var bin_mat := _rmat("cat_bin", "", Color(0.26, 0.38, 0.34), Vector3.ONE, 0.012)
+	_rcyl(0.32, 0.28, 0.86, bin_mat, Vector3(-0.25, 0.43, -2.4))
+	var lid := _rcyl(0.36, 0.36, 0.06, bin_mat, Vector3(-0.1, 0.92, -2.4))
+	lid.rotation_degrees.z = -12.0
+	_block(Vector3(-0.25, 0.0, -2.4), Vector2(0.7, 0.6))
+	# Stacked crates
+	_rbox(Vector3(0.75, 0.62, 0.62), wood, Vector3(4.2, 0.31, -2.3))
+	_rbox(Vector3(0.62, 0.55, 0.55), wood, Vector3(4.25, 0.9, -2.32), 0.012, 9.0)
+	_rbox(Vector3(0.6, 0.5, 0.55), wood, Vector3(4.75, 0.25, -1.65), 0.012, -14.0)
+	_block(Vector3(4.4, 0.0, -2.05), Vector2(1.1, 0.95))
+
+
+func _build_letter_set() -> void:
+	var wood := MatLib3D.wood_desk_mat()
+	var ink := MatLib3D.ink_trim_mat()
+	# Chalkboard + chalk tray
+	_rbox(Vector3(4.3, 1.55, 0.08), _rmat("letter_board_frame", "wood_oak.png", Color(0.62, 0.44, 0.32), Vector3.ONE, 0.012), Vector3(-0.3, 1.8, -2.67))
+	_rbox(Vector3(4.0, 1.3, 0.06), MatLib3D.chalkboard_mat(), Vector3(-0.3, 1.8, -2.62), 0.0)
+	_rbox(Vector3(4.0, 0.05, 0.14), wood, Vector3(-0.3, 1.04, -2.58), 0.0)
+	# Wall clock
+	_rcyl(0.24, 0.24, 0.05, _rmat("letter_clock", "", Color(0.96, 0.94, 0.88), Vector3.ONE, 0.012), Vector3(2.6, 2.6, -2.66)).rotation_degrees.x = 90.0
+	# Cork pin board on right wall (clue "Panoya Bak")
+	_rbox(Vector3(0.06, 1.1, 1.5), _rmat("letter_cork", "", Color(0.74, 0.56, 0.38), Vector3.ONE, 0.012), Vector3(SIDE_X - 0.18, 1.7, -0.95))
+	var note_cols := [Color(1.0, 0.94, 0.62), Color(0.96, 0.96, 0.96), Color(0.70, 0.86, 1.0), Color(1.0, 0.76, 0.76)]
+	for i in 6:
+		var nz := -1.45 + float(i % 3) * 0.45
+		var ny := 1.95 - float(i / 3) * 0.48
+		_rbox(Vector3(0.02, 0.32, 0.3), _rmat("letter_note_%d" % (i % 4), "", note_cols[i % 4], Vector3.ONE, 0.0), Vector3(SIDE_X - 0.22, ny, nz), 0.0, float((i * 37) % 11) - 5.0)
+	# Teacher desk, bookshelf, lockers (solid)
+	_rbox(Vector3(1.6, 0.78, 0.6), wood, Vector3(-3.2, 0.39, -2.4))
+	_rbox(Vector3(0.36, 0.05, 0.26), _rmat("letter_book", "", Color(0.62, 0.22, 0.20), Vector3.ONE, 0.006), Vector3(-3.5, 0.81, -2.4), 0.0, 12.0)
+	_block(Vector3(-3.2, 0.0, -2.42), Vector2(1.6, 0.55))
+	_rbox(Vector3(1.2, 2.0, 0.42), wood, Vector3(4.35, 1.0, -2.46))
+	var spine_cols := [Color(0.62, 0.22, 0.2), Color(0.22, 0.36, 0.56), Color(0.86, 0.66, 0.28), Color(0.3, 0.5, 0.34)]
+	for row in 3:
+		for k in 5:
+			_rbox(Vector3(0.16, 0.42, 0.06), _rmat("letter_spine_%d" % ((row + k) % 4), "", spine_cols[(row + k) % 4], Vector3.ONE, 0.0),
+				Vector3(3.95 + float(k) * 0.2, 0.42 + float(row) * 0.6, -2.24), 0.0)
+	_block(Vector3(4.35, 0.0, -2.45), Vector2(1.2, 0.5))
+	var locker := _rmat("letter_locker", "", Color(0.48, 0.62, 0.70), Vector3.ONE, 0.012)
+	for lk in 2:
+		_rbox(Vector3(0.48, 1.8, 0.42), locker, Vector3(2.15 + float(lk) * 0.5, 0.9, -2.46))
+		_rbox(Vector3(0.2, 0.04, 0.02), ink, Vector3(2.15 + float(lk) * 0.5, 1.55, -2.24), 0.0)
+	_block(Vector3(2.4, 0.0, -2.45), Vector2(1.0, 0.5))
+	# Student desks (ghost passes through them; kept clear of letter pieces)
+	for dpos in [Vector3(-3.1, 0.0, 0.62), Vector3(-1.45, 0.0, 0.62), Vector3(1.45, 0.0, 0.66), Vector3(3.4, 0.0, 0.52)]:
+		_rbox(Vector3(1.05, 0.05, 0.55), wood, dpos + Vector3(0, 0.72, 0))
+		for lx in [-0.45, 0.45]:
+			_rbox(Vector3(0.05, 0.7, 0.5), _rmat("letter_desk_leg", "", Color(0.28, 0.30, 0.34), Vector3.ONE, 0.0), dpos + Vector3(lx, 0.35, 0), 0.0)
+
+
+func _build_call_set() -> void:
+	var wood := MatLib3D.wood_desk_mat()
+	var ink := MatLib3D.ink_trim_mat()
+	var lacquer := _rmat("call_lacquer", "", Color(0.42, 0.22, 0.20), Vector3.ONE, 0.012)
+	# Bar counter (clue "Bar Tezgâhına Bak")
+	_rbox(Vector3(4.0, 1.02, 0.66), _rmat("call_counter", "wood_oak.png", Color(0.86, 0.56, 0.44), Vector3(3, 1, 1), 0.012), Vector3(2.55, 0.51, -2.3))
+	_rbox(Vector3(4.15, 0.07, 0.8), lacquer, Vector3(2.55, 1.05, -2.3))
+	_block(Vector3(2.55, 0.0, -2.3), Vector2(4.0, 0.7))
+	# Bottle shelves + bottles
+	for sy in [1.65, 2.2]:
+		_rbox(Vector3(3.6, 0.05, 0.22), wood, Vector3(2.55, sy, -2.6), 0.0)
+	var bottle_cols := [Color(0.3, 0.75, 0.45), Color(0.85, 0.55, 0.2), Color(0.55, 0.3, 0.75), Color(0.85, 0.85, 0.95)]
+	for i in 12:
+		var bx := 0.95 + float(i % 6) * 0.62
+		var by := 1.82 if i < 6 else 2.37
+		_rcyl(0.05, 0.07, 0.3, _glow_mat("bottle_%d" % (i % 4), bottle_cols[i % 4], 0.8), Vector3(bx, by, -2.58))
+	# Neon tubes
+	_rbox(Vector3(2.4, 0.07, 0.05), _glow_mat("neon_pink", Color(1.0, 0.32, 0.78), 3.2), Vector3(-3.1, 2.55, -2.66), 0.0)
+	_rbox(Vector3(1.7, 0.07, 0.05), _glow_mat("neon_pink", Color(1.0, 0.32, 0.78), 3.2), Vector3(-3.1, 2.3, -2.66), 0.0)
+	_rbox(Vector3(3.6, 0.07, 0.05), _glow_mat("neon_cyan", Color(0.3, 0.92, 1.0), 3.0), Vector3(2.55, 2.85, -2.66), 0.0)
+	# Exit door (clue "Kapıya Bak")
+	_rbox(Vector3(1.4, 2.45, 0.1), lacquer, Vector3(-1.25, 1.22, -2.66))
+	_rbox(Vector3(1.15, 2.25, 0.06), _rmat("call_door", "", Color(0.22, 0.22, 0.26), Vector3.ONE, 0.012), Vector3(-1.25, 1.12, -2.6))
+	_rbox(Vector3(0.5, 0.18, 0.05), _glow_mat("exit", Color(0.3, 1.0, 0.5), 2.4), Vector3(-1.25, 2.62, -2.6), 0.0)
+	# Round tables (two solid ones on the left, the phone table is walk-around)
+	var stool_mat := _rmat("call_stool", "", Color(0.18, 0.16, 0.2), Vector3.ONE, 0.01)
+	for tpos in [Vector3(-3.95, 0.0, 1.05), Vector3(-4.05, 0.0, -1.75), Vector3(3.2, 0.0, 0.32)]:
+		_rcyl(0.48, 0.48, 0.06, lacquer, tpos + Vector3(0, 0.78, 0))
+		_rcyl(0.06, 0.06, 0.76, stool_mat, tpos + Vector3(0, 0.38, 0))
+		_rcyl(0.28, 0.3, 0.04, stool_mat, tpos + Vector3(0, 0.02, 0))
+		_rcyl(0.05, 0.05, 0.16, _glow_mat("drink", Color(1.0, 0.72, 0.3), 0.9), tpos + Vector3(0.16, 0.89, 0.08))
+	_block(Vector3(-3.95, 0.0, 1.05), Vector2(0.95, 0.95))
+	_block(Vector3(-4.05, 0.0, -1.75), Vector2(0.95, 0.95))
+	# Bar stools (visual)
+	for sx in [0.95, 3.15, 4.15]:
+		_rcyl(0.2, 0.2, 0.08, lacquer, Vector3(sx, 0.72, -1.72))
+		_rcyl(0.04, 0.04, 0.7, stool_mat, Vector3(sx, 0.35, -1.72))
+
+
+func _build_crash_set() -> void:
+	var ink := MatLib3D.ink_trim_mat()
+	var asphalt := _rmat("crash_road", "road_asphalt.png", Color(0.62, 0.64, 0.72), Vector3(3, 8, 1))
+	var grass := _rmat("crash_grass", "grass_verge.png", Color(0.52, 0.62, 0.58), Vector3(18, 3, 1))
+	var curb := _rmat("crash_curb", "corridor_stone.png", Color(0.62, 0.62, 0.66), Vector3(12, 2, 1), 0.012)
+	# Ground: back verge, road, front sidewalk (cut slab)
+	_rbox(Vector3(ROOM_W, 0.4, 0.95), grass, Vector3(0.0, -0.2, -2.68), 0.014)
+	_rbox(Vector3(ROOM_W, 0.4, 3.35), asphalt, Vector3(0.0, -0.21, -0.525), 0.014)
+	_rbox(Vector3(ROOM_W, 0.46, 1.25), curb, Vector3(0.0, -0.17, 1.775), 0.014)
+	# Lane dashes + brake marks (clue "Fren İzlerine Bak")
+	var paint := _rmat("lane", "", Color(0.86, 0.84, 0.74), Vector3.ONE, 0.0)
+	for i in 7:
+		_rbox(Vector3(0.95, 0.015, 0.12), paint, Vector3(-5.0 + float(i) * 1.7, 0.008, -0.55), 0.0)
+	var skid := _rmat("crash_skid", "", Color(0.06, 0.05, 0.06), Vector3.ONE, 0.0)
+	for off in [-0.2, 0.2]:
+		_rbox(Vector3(2.6, 0.012, 0.11), skid, Vector3(-3.6, 0.012, 0.2 + off), 0.0, 7.0)
+	# Back hedge row
+	var hedge := MatLib3D.foliage_mat(Color(0.14, 0.24, 0.20))
+	_rbox(Vector3(ROOM_W, 1.25, 0.55), hedge, Vector3(0.0, 0.625, -2.95))
+	for hx in [-4.6, -1.0, 1.8]:
+		_rsphere(0.6, hedge, Vector3(hx, 1.2, -2.85), 0.7)
+	# Side hedges (dark, low)
+	for sx in [-SIDE_X - 0.05, SIDE_X + 0.05]:
+		_rbox(Vector3(0.5, 0.9, 5.4), hedge, Vector3(sx, 0.45, -0.55))
+	# Tree (clue "Ağaca Bak")
+	var bark := _rmat("crash_bark", "", Color(0.26, 0.18, 0.14), Vector3.ONE, 0.012)
+	_rcyl(0.16, 0.24, 2.6, bark, Vector3(4.1, 1.3, -2.35))
+	var crown := MatLib3D.foliage_mat(Color(0.18, 0.32, 0.24))
+	_rsphere(1.05, crown, Vector3(4.1, 3.05, -2.45), 0.85)
+	_rsphere(0.7, crown, Vector3(3.35, 2.75, -2.2), 0.85)
+	_rsphere(0.65, crown, Vector3(4.8, 2.6, -2.1), 0.85)
+	_block(Vector3(4.1, 0.0, -2.35), Vector2(0.6, 0.6))
+	# Street lamp
+	var iron := MatLib3D.dark_iron_mat()
+	_rcyl(0.06, 0.08, 3.6, iron, Vector3(-2.3, 1.8, -2.45))
+	_rbox(Vector3(0.9, 0.06, 0.08), iron, Vector3(-1.9, 3.55, -2.45), 0.0)
+	_rsphere(0.16, _glow_mat("street_lamp", Color(1.0, 0.82, 0.5), 3.0), Vector3(-1.5, 3.42, -2.45), 0.7)
+	var lamp := OmniLight3D.new()
+	lamp.position = Vector3(-1.5, 3.1, -2.2)
+	lamp.light_color = Color(1.0, 0.8, 0.5)
+	lamp.light_energy = 1.3
+	lamp.omni_range = 6.5
+	_room_root.add_child(lamp)
+	_block(Vector3(-2.3, 0.0, -2.45), Vector2(0.4, 0.4))
+	# Guardrail
+	var rail := _rmat("crash_rail", "", Color(0.36, 0.38, 0.42), Vector3.ONE, 0.012)
+	_rbox(Vector3(3.2, 0.22, 0.06), rail, Vector3(0.6, 0.62, -2.42))
+	for rx in [-0.8, 0.6, 2.0]:
+		_rbox(Vector3(0.1, 0.7, 0.1), iron, Vector3(rx, 0.35, -2.46), 0.0)
+	_block(Vector3(0.6, 0.0, -2.48), Vector2(3.2, 0.3))
+	# Front curb trim (cut edge)
+	_rbox(Vector3(ROOM_W, 0.06, 0.08), ink, Vector3(0.0, 0.06, 1.17), 0.0)
 
 
 func _add_clue(local_pos: Vector3, prompt: String, clue_lines: PackedStringArray) -> void:
@@ -801,6 +1107,7 @@ func _run_minigame() -> void:
 	mg_done = false
 	active_mg_kind = active_id
 	_mg_panel.visible = true
+	_set_hud_objective_visible(false)
 	_mg_bar.value = 0.0
 	player.unlock()
 
@@ -860,6 +1167,7 @@ func _run_minigame() -> void:
 
 	player.cancel_wind()
 	_mg_panel.visible = false
+	_set_hud_objective_visible(true)
 	player.reset_limits()
 	player.lock()
 	in_minigame = false

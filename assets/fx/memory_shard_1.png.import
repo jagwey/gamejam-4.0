@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cliwt4n41f1ku"
-path="res://.godot/imported/scene.png-ac96e80de1f8ab049e4e44dc0d4510bd.ctex"
+uid="uid://ceqdhnd54wm8y"
+path="res://.godot/imported/memory_shard_1.png-243592e64f4a888b01110017f864d4ac.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/memories/crash/scene.png"
-dest_files=["res://.godot/imported/scene.png-ac96e80de1f8ab049e4e44dc0d4510bd.ctex"]
+source_file="res://assets/fx/memory_shard_1.png"
+dest_files=["res://.godot/imported/memory_shard_1.png-243592e64f4a888b01110017f864d4ac.ctex"]
 
 [params]
 

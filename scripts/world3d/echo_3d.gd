@@ -67,13 +67,23 @@ func _build() -> void:
 	rim.material_override = trim
 	add_child(rim)
 
+	var blocker := StaticBody3D.new()
+	blocker.name = "PedestalBlocker"
+	var blocker_cs := CollisionShape3D.new()
+	var blocker_box := BoxShape3D.new()
+	blocker_box.size = Vector3(1.24, 2.8, 1.24)
+	blocker_cs.shape = blocker_box
+	blocker_cs.position = Vector3(0, 1.4, 0)
+	blocker.add_child(blocker_cs)
+	add_child(blocker)
+
 	if prop_path != "" and ResourceLoader.exists(prop_path):
 		var tex := load(prop_path) as Texture2D
 		var frame_w := float(tex.get_width()) if tex else 256.0
 		var frame_h := float(tex.get_height()) if tex else 256.0
 		if "cat_hungry" in prop_path:
-			frame_w = 192.0
-			frame_h = 160.0
+			frame_w = 256.0
+			frame_h = 192.0
 		_prop = MatLib3D.make_sprite3d(prop_path, Vector2(frame_w, frame_h), 0.92, 4.0, false, false)
 		_prop.position = Vector3(0, 1.04, 0)
 		add_child(_prop)

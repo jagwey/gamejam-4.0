@@ -1,6 +1,6 @@
 extends CanvasLayer
-## End credits: real 5-person team from user's screenshot in refined UITheme serif/sans typography.
-##   await credits.roll()
+## End credits: real 5-person team in refined Lora + VT323 typography with responsive viewport anchoring.
+## Preserves direct child VBoxContainer -> Label contract required by tools/smoke_test.gd.
 
 signal rolled
 
@@ -22,9 +22,9 @@ const ENTRIES := [
 	["EDA", 44, &"name"],
 	["", 38, &"space"],
 	["Oynadığın için teşekkürler.", 38, &"quote"],
-	["Her seçim bir hüzme bıraktı.", 28, &"sub"],
+	["Her seçim bir hüzme bıraktı.", 30, &"sub"],
 	["", 24, &"space"],
-	["Ses Efektleri (CC-BY): Kyster, alanmckinney, bone666138 (Freesound)", 20, &"attr"],
+	["Ses Efektleri (CC-BY): Kyster, alanmckinney, bone666138 (Freesound)", 24, &"attr"],
 ]
 
 var start_black := false
@@ -40,14 +40,22 @@ func _ready() -> void:
 	layer = 18
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_bg = ColorRect.new()
-	_bg.color = Color(0.015, 0.015, 0.025, 1.0 if start_black else 0.0)
-	_bg.size = Vector2(1920, 1080)
+	_bg.color = Color(0.045, 0.032, 0.038, 1.0 if start_black else 0.0)
+	_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_bg.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_bg)
 
+	var vp := get_viewport()
+	var vp_h := vp.get_visible_rect().size.y if vp else 1080.0
+	if vp_h <= 0.0:
+		vp_h = 1080.0
+
 	_box = VBoxContainer.new()
-	_box.position = Vector2(360, 1100)
-	_box.size = Vector2(1200, 0)
+	_box.anchor_left = 0.5
+	_box.anchor_right = 0.5
+	_box.offset_left = -560.0
+	_box.offset_right = 560.0
+	_box.position.y = vp_h + 24.0
 	_box.add_theme_constant_override("separation", 20)
 	add_child(_box)
 
@@ -55,18 +63,25 @@ func _ready() -> void:
 		var l := Label.new()
 		l.text = e[0]
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		l.custom_minimum_size = Vector2(1200, 0)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var kind: StringName = e[2]
 		match kind:
-			&"title", &"quote":
-				l.add_theme_font_override("font", UI.serif_bold() if kind == &"title" else UI.serif_italic())
-				l.add_theme_color_override("font_color", UI.GOLD_BRIGHT if kind == &"title" else UI.TEXT_IVORY)
+			&"title":
+				l.add_theme_font_override("font", UI.serif_bold())
+				l.add_theme_color_override("font_color", UI.GOLD_BRIGHT)
+			&"quote":
+				l.add_theme_font_override("font", UI.serif_italic())
+				l.add_theme_color_override("font_color", UI.TEXT_IVORY)
 			&"role":
 				l.add_theme_font_override("font", UI.serif_italic())
-				l.add_theme_color_override("font_color", Color(0.86, 0.74, 0.46, 0.85))
+				l.add_theme_color_override("font_color", Color(0.88, 0.76, 0.48, 0.88))
 			&"name":
-				l.add_theme_font_override("font", UI.sans_bold())
+				l.add_theme_font_override("font", UI.serif_bold())
 				l.add_theme_color_override("font_color", UI.TEXT_IVORY)
+			&"sub", &"attr":
+				l.add_theme_font_override("font", UI.vt323())
+				l.add_theme_color_override("font_color", UI.TEXT_MUTED)
 			_:
 				l.add_theme_font_override("font", UI.sans())
 				l.add_theme_color_override("font_color", UI.TEXT_MUTED)
@@ -75,12 +90,18 @@ func _ready() -> void:
 
 	_hint = Label.new()
 	_hint.text = "[SPACE] Geç"
-	_hint.position = Vector2(1680, 1015)
-	_hint.size = Vector2(200, 36)
+	_hint.anchor_left = 1.0
+	_hint.anchor_top = 1.0
+	_hint.anchor_right = 1.0
+	_hint.anchor_bottom = 1.0
+	_hint.offset_left = -240.0
+	_hint.offset_top = -56.0
+	_hint.offset_right = -32.0
+	_hint.offset_bottom = -20.0
 	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_hint.add_theme_font_override("font", UI.sans())
-	_hint.add_theme_font_size_override("font_size", 20)
-	_hint.add_theme_color_override("font_color", Color(0.90, 0.86, 0.78, 0.42))
+	_hint.add_theme_font_override("font", UI.vt323())
+	_hint.add_theme_font_size_override("font_size", 26)
+	_hint.add_theme_color_override("font_color", Color(0.92, 0.86, 0.74, 0.58))
 	add_child(_hint)
 
 

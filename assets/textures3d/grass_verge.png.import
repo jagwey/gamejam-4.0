@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dpudf0wu3qnp0"
-path="res://.godot/imported/scene.png-378f830627bfb7678bc2fb059cd0b7c3.ctex"
+uid="uid://03ecvye0xwu4"
+path="res://.godot/imported/grass_verge.png-ac533db81fcbeb29ab28f18febe5f8f1.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/memories/letter/scene.png"
-dest_files=["res://.godot/imported/scene.png-378f830627bfb7678bc2fb059cd0b7c3.ctex"]
+source_file="res://assets/textures3d/grass_verge.png"
+dest_files=["res://.godot/imported/grass_verge.png-ac533db81fcbeb29ab28f18febe5f8f1.ctex"]
 
 [params]
 

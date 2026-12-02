@@ -1,227 +1,301 @@
-"""Generate 12 seamless painterly 512x512 textures for Esinti v3.1 HD-2D / Stylized 3D.
+"""Generate 14 seamless 512x512 hand-inked matte cel-shaded 3D textures for Esinti v3.4.
 
-Uses multi-octave bicubic-interpolated value noise + soft shading via Pillow (no numpy required),
-guaranteeing smooth organic surfaces with zero blocky pixel artifacts.
+Matches the team's 2D character & door illustration DNA:
+  - Warm espresso ink linework (#241816) with slight organic hand jitter
+  - Matte 2-tone cel wash (no glossy noise or generic blurry grids)
+  - Cohesive palette anchored in hero_spirit_neutral.png, hero_one_wing.png & door_*.png
 """
 
 from __future__ import annotations
 
 import math
-import os
 import random
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter
 
 OUT_DIR = Path(__file__).resolve().parent.parent / "assets" / "textures3d"
 SIZE = 512
+INK = (36, 24, 22)  # #241816 warm dark espresso ink
 
 
-def _fbm_field(seed: int, size: int = SIZE, octaves=(8, 16, 32, 64), weights=(0.45, 0.28, 0.17, 0.10)) -> Image.Image:
-    """Create a seamless grayscale 0..255 smooth fBm heightmap using toroidal tiling + bicubic resampling."""
+def _soft_wash(seed: int, size: int = SIZE, grid_n: int = 6) -> Image.Image:
+    """Subtle seamless watercolor wash (very low contrast, painterly matte feel)."""
     rng = random.Random(seed)
-    acc = [0.0] * (size * size)
-    for grid_n, w in zip(octaves, weights):
-        low = Image.new("L", (grid_n, grid_n))
-        low.putdata([rng.randint(0, 255) for _ in range(grid_n * grid_n)])
-        # Tile 3x3 before bicubic upsample to guarantee seamless wrapping
-        tiled = Image.new("L", (grid_n * 3, grid_n * 3))
-        for ty in range(3):
-            for tx in range(3):
-                tiled.paste(low, (tx * grid_n, ty * grid_n))
-        up = tiled.resize((size * 3, size * 3), Image.Resampling.BICUBIC)
-        crop = up.crop((size, size, size * 2, size * 2))
-        data = crop.getdata()
-        for i, val in enumerate(data):
-            acc[i] += val * w
-    out = Image.new("L", (size, size))
-    out.putdata([max(0, min(255, int(v))) for v in acc])
-    return out
+    low = Image.new("L", (grid_n, grid_n))
+    low.putdata([rng.randint(40, 215) for _ in range(grid_n * grid_n)])
+    tiled = Image.new("L", (grid_n * 3, grid_n * 3))
+    for ty in range(3):
+        for tx in range(3):
+            tiled.paste(low, (tx * grid_n, ty * grid_n))
+    up = tiled.resize((size * 3, size * 3), Image.Resampling.BICUBIC)
+    return up.crop((size, size, size * 2, size * 2))
 
 
-def _blend_from_noise(noise_img: Image.Image, col_a: tuple[int, int, int], col_b: tuple[int, int, int]) -> Image.Image:
-    a = Image.new("RGB", noise_img.size, col_a)
-    b = Image.new("RGB", noise_img.size, col_b)
-    return Image.composite(b, a, noise_img)
+def _wash_rgb(seed: int, col_a: tuple[int, int, int], col_b: tuple[int, int, int], grid_n: int = 6) -> Image.Image:
+    mask = _soft_wash(seed, SIZE, grid_n)
+    a = Image.new("RGB", (SIZE, SIZE), col_a)
+    b = Image.new("RGB", (SIZE, SIZE), col_b)
+    return Image.composite(b, a, mask)
 
 
-def _apply_grout_lines(
-    img: Image.Image,
+def _hand_line(
+    draw: ImageDraw.ImageDraw,
+    p0: tuple[float, float],
+    p1: tuple[float, float],
+    col: tuple[int, int, int, int],
+    width: int,
+    rng: random.Random,
+    jitter: float = 1.4,
+    segs: int = 12,
+) -> None:
+    pts: list[tuple[float, float]] = []
+    dx = p1[0] - p0[0]
+    dy = p1[1] - p0[1]
+    length = math.hypot(dx, dy) + 1e-6
+    nx, ny = -dy / length, dx / length
+    for i in range(segs + 1):
+        t = i / float(segs)
+        j = 0.0 if (i == 0 or i == segs) else rng.uniform(-jitter, jitter)
+        pts.append((p0[0] + dx * t + nx * j, p0[1] + dy * t + ny * j))
+    draw.line(pts, fill=col, width=width, joint="curve")
+
+
+def _wrap_hand_line(
+    draw: ImageDraw.ImageDraw,
+    p0: tuple[float, float],
+    p1: tuple[float, float],
+    col: tuple[int, int, int, int],
+    width: int,
+    rng: random.Random,
+    jitter: float = 1.4,
+) -> None:
+    """Draw a hand-jittered segment wrapped around 512x512 boundaries for seamlessness."""
+    _hand_line(draw, p0, p1, col, width, rng, jitter)
+    for ox in (-SIZE, 0, SIZE):
+        for oy in (-SIZE, 0, SIZE):
+            if ox == 0 and oy == 0:
+                continue
+            _hand_line(draw, (p0[0] + ox, p0[1] + oy), (p1[0] + ox, p1[1] + oy), col, width, random.Random(rng.randint(0, 99999)), jitter)
+
+
+def _inked_tiles(
+    base: Image.Image,
     cols: int,
     rows: int,
-    grout_col: tuple[int, int, int],
-    grout_w: int = 3,
-    stagger: bool = False,
-    bevel_light: int = 12,
-    seed: int = 7,
+    stagger: bool,
+    seed: int,
+    line_w: int = 3,
+    jitter: float = 1.5,
+    cracks: int = 6,
+    tone_var: int = 10,
 ) -> Image.Image:
     rng = random.Random(seed)
-    draw = ImageDraw.Draw(img, "RGBA")
-    cw = img.width // cols
-    ch = img.height // rows
+    img = base.convert("RGBA")
+    cw = SIZE // cols
+    ch = SIZE // rows
 
-    # Subtle per-tile tonal warmth/coolness variation before grout
-    overlay = Image.new("RGBA", img.size, (0, 0, 0, 0))
-    od = ImageDraw.Draw(overlay)
+    # Subtle matte per-block tonal shift (keeps cel cohesion)
+    tint_layer = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
+    td = ImageDraw.Draw(tint_layer)
     for r in range(rows):
         off = (cw // 2) if (stagger and r % 2 == 1) else 0
-        y0 = r * ch
-        y1 = (r + 1) * ch if r < rows - 1 else img.height
+        y0, y1 = r * ch, (r + 1) * ch
         for c in range(-1, cols + 1):
             x0 = c * cw + off
-            x1 = x0 + cw
-            dv = rng.randint(-14, 14)
-            tint = (255, 250, 240, abs(dv)) if dv > 0 else (10, 12, 20, abs(dv))
-            od.rectangle([x0, y0, x1, y1], fill=tint)
-    img = Image.alpha_composite(img.convert("RGBA"), overlay)
+            dv = rng.randint(-tone_var, tone_var)
+            fill = (244, 236, 224, abs(dv)) if dv >= 0 else (28, 20, 24, abs(dv))
+            td.rectangle([x0 + 2, y0 + 2, x0 + cw - 2, y1 - 2], fill=fill)
+    img = Image.alpha_composite(img, tint_layer)
 
-    # Soft inner bevel + dark smoothed mortar lines
-    line_layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
-    ld = ImageDraw.Draw(line_layer)
+    ink_layer = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
+    idraw = ImageDraw.Draw(ink_layer)
+    ink_rgba = (*INK, 232)
+    hi_rgba = (238, 228, 212, 26)
+
     for r in range(rows):
         y = r * ch
-        ld.line([(0, y), (img.width, y)], fill=(*grout_col, 215), width=grout_w)
-        if bevel_light > 0:
-            ld.line([(0, y + grout_w), (img.width, y + grout_w)], fill=(255, 255, 255, bevel_light), width=2)
+        _hand_line(idraw, (0, y), (SIZE, y), ink_rgba, line_w, random.Random(seed + r * 31), jitter, 18)
+        _hand_line(idraw, (0, y + line_w), (SIZE, y + line_w), hi_rgba, 2, random.Random(seed + r * 37), jitter * 0.7, 14)
+
     for r in range(rows):
         off = (cw // 2) if (stagger and r % 2 == 1) else 0
-        y0 = r * ch
-        y1 = (r + 1) * ch
+        y0, y1 = r * ch, (r + 1) * ch
         for c in range(cols + 1):
-            x = (c * cw + off) % img.width
-            ld.line([(x, y0), (x, y1)], fill=(*grout_col, 210), width=grout_w)
+            x = (c * cw + off) % SIZE
+            _hand_line(idraw, (x, y0), (x, y1), ink_rgba, line_w, random.Random(seed + r * 97 + c * 13), jitter, 6)
             if x == 0:
-                ld.line([(img.width - 1, y0), (img.width - 1, y1)], fill=(*grout_col, 210), width=grout_w)
-    line_layer = line_layer.filter(ImageFilter.GaussianBlur(radius=0.8))
-    return Image.alpha_composite(img, line_layer).convert("RGB")
+                _hand_line(idraw, (SIZE - 1, y0), (SIZE - 1, y1), ink_rgba, line_w, random.Random(seed + r * 97 + c * 13), jitter, 6)
+
+    # Small hand-drawn hairline cracks like door_cat steps & cat/bg stones
+    for _ in range(cracks):
+        cx = rng.randint(24, SIZE - 24)
+        cy = rng.randint(24, SIZE - 24)
+        pts = [(cx, cy)]
+        ang = rng.uniform(0.0, math.tau)
+        for _step in range(3):
+            cx += int(math.cos(ang) * rng.uniform(8.0, 18.0))
+            cy += int(math.sin(ang) * rng.uniform(8.0, 18.0))
+            ang += rng.uniform(-0.85, 0.85)
+            pts.append((cx, cy))
+        idraw.line(pts, fill=(*INK, 155), width=2, joint="curve")
+
+    return Image.alpha_composite(img, ink_layer).convert("RGB")
 
 
 def _make_corridor_obsidian() -> Image.Image:
-    f1 = _fbm_field(101, octaves=(4, 10, 24, 56), weights=(0.50, 0.25, 0.15, 0.10))
-    f2 = _fbm_field(102, octaves=(6, 14, 32), weights=(0.5, 0.3, 0.2))
-    base = _blend_from_noise(f1, (16, 20, 36), (34, 42, 72))
-    # Subtle indigo marble veining
-    veins = f2.point(lambda v: max(0, 255 - abs(v - 128) * 14))
-    vein_rgb = _blend_from_noise(veins, (22, 26, 44), (68, 92, 148))
-    merged = Image.blend(base, vein_rgb, 0.22)
-    return _apply_grout_lines(merged, cols=4, rows=4, grout_col=(8, 10, 20), grout_w=4, stagger=False, bevel_light=18, seed=103)
-
-
-def _make_corridor_carpet() -> Image.Image:
-    f = _fbm_field(201, octaves=(12, 28, 64), weights=(0.45, 0.35, 0.20))
-    img = _blend_from_noise(f, (26, 30, 56), (48, 52, 92)).convert("RGBA")
-    d = ImageDraw.Draw(img)
-    # Ornate gold/indigo edge trims running along V
-    d.rectangle([10, 0, 22, SIZE], fill=(176, 142, 74, 215))
-    d.rectangle([30, 0, 35, SIZE], fill=(104, 142, 198, 170))
-    d.rectangle([SIZE - 22, 0, SIZE - 10, SIZE], fill=(176, 142, 74, 215))
-    d.rectangle([SIZE - 35, 0, SIZE - 30, SIZE], fill=(104, 142, 198, 170))
-    # Subtle woven diamond centerpiece motif
-    for y in range(64, SIZE, 128):
-        cx = SIZE // 2
-        pts = [(cx, y - 34), (cx + 28, y), (cx, y + 34), (cx - 28, y)]
-        d.polygon(pts, outline=(196, 160, 88, 130))
-    return img.filter(ImageFilter.GaussianBlur(radius=0.5)).convert("RGB")
+    # Warm matte slate-plum floor tiles matching door_cat steps & hero palette
+    base = _wash_rgb(101, (44, 40, 52), (56, 51, 66), grid_n=5)
+    return _inked_tiles(base, cols=4, rows=4, stagger=False, seed=103, line_w=4, jitter=1.4, cracks=8, tone_var=12)
 
 
 def _make_corridor_stone() -> Image.Image:
-    f = _fbm_field(301, octaves=(6, 16, 40), weights=(0.50, 0.30, 0.20))
-    base = _blend_from_noise(f, (36, 40, 58), (64, 70, 96))
-    return _apply_grout_lines(base, cols=2, rows=6, grout_col=(14, 16, 26), grout_w=4, stagger=True, bevel_light=16, seed=302)
+    # Storybook carved sanctuary stonework (#4B4450 .. #5E5563)
+    base = _wash_rgb(301, (72, 66, 78), (94, 86, 100), grid_n=5)
+    return _inked_tiles(base, cols=2, rows=6, stagger=True, seed=302, line_w=4, jitter=1.6, cracks=7, tone_var=12)
+
+
+def _make_corridor_carpet() -> Image.Image:
+    # Hero necktie navy matte woven runner + parchment stitch borders + warm amber diamond motif
+    base = _wash_rgb(201, (46, 50, 96), (60, 65, 118), grid_n=6).convert("RGBA")
+    d = ImageDraw.Draw(base)
+    rng = random.Random(205)
+
+    # Warm amber outer bands edged in espresso ink
+    d.rectangle([12, 0, 26, SIZE], fill=(188, 146, 76, 225))
+    d.rectangle([SIZE - 26, 0, SIZE - 12, SIZE], fill=(188, 146, 76, 225))
+    for bx in (12, 26, SIZE - 26, SIZE - 12):
+        _hand_line(d, (bx, 0), (bx, SIZE), (*INK, 210), 2, rng, 0.8, 20)
+
+    # Hand-stitched dashed parchment inner trim
+    for y in range(6, SIZE, 24):
+        d.line([(36, y), (36, y + 12)], fill=(230, 220, 202, 185), width=3)
+        d.line([(SIZE - 36, y), (SIZE - 36, y + 12)], fill=(230, 220, 202, 185), width=3)
+
+    # Quiet centered diamond quilt motif
+    cx = SIZE // 2
+    for y in range(64, SIZE, 128):
+        pts = [(cx, y - 34), (cx + 28, y), (cx, y + 34), (cx - 28, y), (cx, y - 34)]
+        d.line(pts, fill=(*INK, 140), width=4)
+        d.line(pts, fill=(214, 174, 98, 175), width=2)
+    return base.convert("RGB")
 
 
 def _make_alley_cobble() -> Image.Image:
-    f = _fbm_field(401, octaves=(8, 20, 48), weights=(0.45, 0.35, 0.20))
-    base = _blend_from_noise(f, (72, 58, 52), (108, 86, 74))
-    return _apply_grout_lines(base, cols=6, rows=8, grout_col=(36, 28, 26), grout_w=4, stagger=True, bevel_light=18, seed=402)
+    # Warm sunset neighborhood cobble matching memories/cat/bg.png & door_cat.png
+    base = _wash_rgb(401, (144, 108, 86), (168, 128, 102), grid_n=5)
+    return _inked_tiles(base, cols=5, rows=8, stagger=True, seed=402, line_w=4, jitter=2.1, cracks=10, tone_var=14)
 
 
 def _make_alley_plaster() -> Image.Image:
-    f1 = _fbm_field(501, octaves=(4, 12, 32), weights=(0.55, 0.30, 0.15))
-    f2 = _fbm_field(502, octaves=(16, 40), weights=(0.6, 0.4))
-    base = _blend_from_noise(f1, (148, 102, 80), (192, 138, 106))
-    weathered = _blend_from_noise(f2, (116, 82, 66), (174, 124, 96))
-    img = Image.blend(base, weathered, 0.35).convert("RGBA")
-    # Subtle horizontal architectural molding band near lower dado
+    # Warm cream-terracotta Turkish neighborhood wall with lower stone dado & cracks
+    img = _wash_rgb(501, (186, 136, 106), (206, 158, 124), grid_n=4).convert("RGBA")
     d = ImageDraw.Draw(img)
-    d.rectangle([0, SIZE - 96, SIZE, SIZE], fill=(96, 66, 54, 125))
-    d.line([(0, SIZE - 96), (SIZE, SIZE - 96)], fill=(64, 44, 36, 200), width=4)
-    return img.filter(ImageFilter.GaussianBlur(radius=0.6)).convert("RGB")
+    rng = random.Random(505)
+    dado_y = SIZE - 112
+    d.rectangle([0, dado_y, SIZE, SIZE], fill=(128, 92, 74, 215))
+    _hand_line(d, (0, dado_y), (SIZE, dado_y), (*INK, 230), 4, rng, 1.3, 18)
+    _hand_line(d, (0, dado_y + 6), (SIZE, dado_y + 6), (235, 204, 176, 80), 2, rng, 1.0, 14)
+
+    # Subtle hand-drawn brick reveal & plaster cracks
+    for bx, by in ((110, 160), (360, 260)):
+        d.rectangle([bx, by, bx + 44, by + 20], fill=(156, 88, 70, 200), outline=(*INK, 210), width=2)
+        d.rectangle([bx + 20, by + 20, bx + 64, by + 40], fill=(144, 78, 62, 200), outline=(*INK, 210), width=2)
+    for cx, cy in ((250, 90), (420, 130), (80, 320)):
+        d.line([(cx, cy), (cx + 12, cy + 28), (cx - 6, cy + 56)], fill=(*INK, 145), width=2)
+    return img.convert("RGB")
 
 
-def _make_wood_grain(seed: int, dark: tuple[int, int, int], light: tuple[int, int, int], plank_cols: int, plank_rows: int, stagger: bool) -> Image.Image:
-    rng = random.Random(seed)
-    # Stretched vertical noise for realistic smooth wood fiber grain
-    grain = Image.new("L", (48, 8))
-    grain.putdata([rng.randint(0, 255) for _ in range(48 * 8)])
-    tiled = Image.new("L", (144, 24))
-    for ty in range(3):
-        for tx in range(3):
-            tiled.paste(grain, (tx * 48, ty * 8))
-    grain_big = tiled.resize((SIZE * 3, SIZE * 3), Image.Resampling.BICUBIC).crop((SIZE, SIZE, SIZE * 2, SIZE * 2))
-    broad = _fbm_field(seed + 1, octaves=(6, 16), weights=(0.6, 0.4))
-    combined = Image.blend(grain_big, broad, 0.4)
-    base = _blend_from_noise(combined, dark, light)
-    return _apply_grout_lines(base, cols=plank_cols, rows=plank_rows, grout_col=(28, 18, 12), grout_w=3, stagger=stagger, bevel_light=12, seed=seed + 5)
+def _make_class_floor() -> Image.Image:
+    # Muted cool slate-blue Turkish school floor tiles matching door_letter.png
+    base = _wash_rgb(601, (124, 140, 154), (138, 154, 168), grid_n=5)
+    return _inked_tiles(base, cols=4, rows=4, stagger=False, seed=602, line_w=3, jitter=1.1, cracks=5, tone_var=9)
 
 
 def _make_class_wall() -> Image.Image:
-    f = _fbm_field(701, octaves=(4, 10, 24), weights=(0.55, 0.30, 0.15))
-    img = _blend_from_noise(f, (132, 148, 162), (168, 182, 194)).convert("RGBA")
+    # Soft pale blue upper plaster + muted slate lower wainscot like memories/letter/bg.png
+    img = _wash_rgb(701, (144, 164, 180), (162, 180, 194), grid_n=4).convert("RGBA")
     d = ImageDraw.Draw(img)
-    # Warm painted lower classroom wainscoting
-    d.rectangle([0, int(SIZE * 0.62), SIZE, SIZE], fill=(74, 94, 112, 185))
-    d.line([(0, int(SIZE * 0.62)), (SIZE, int(SIZE * 0.62))], fill=(52, 42, 34, 220), width=6)
+    rng = random.Random(704)
+    wy = int(SIZE * 0.62)
+    d.rectangle([0, wy, SIZE, SIZE], fill=(104, 122, 136, 235))
+    d.rectangle([0, wy - 8, SIZE, wy + 4], fill=(116, 88, 66, 255))
+    _hand_line(d, (0, wy - 8), (SIZE, wy - 8), (*INK, 235), 3, rng, 0.9, 18)
+    _hand_line(d, (0, wy + 4), (SIZE, wy + 4), (*INK, 235), 3, rng, 0.9, 18)
+    for cx, cy in ((96, 180), (390, 240)):
+        d.line([(cx, cy), (cx - 10, cy + 26), (cx + 6, cy + 54)], fill=(*INK, 120), width=2)
+    return img.convert("RGB")
+
+
+def _make_wood(seed: int, col_a: tuple[int, int, int], col_b: tuple[int, int, int], cols: int, rows: int, stagger: bool) -> Image.Image:
+    img = _wash_rgb(seed, col_a, col_b, grid_n=5).convert("RGBA")
+    d = ImageDraw.Draw(img)
+    rng = random.Random(seed + 19)
+    # Clean sparse hand-drawn wood grain arcs
+    for i in range(28):
+        x = rng.randint(12, SIZE - 12)
+        y = rng.randint(12, SIZE - 48)
+        d.line([(x, y), (x + rng.randint(-3, 3), y + rng.randint(24, 58))], fill=(*INK, 55), width=2)
+    return _inked_tiles(img.convert("RGB"), cols=cols, rows=rows, stagger=stagger, seed=seed + 31, line_w=3, jitter=1.1, cracks=2, tone_var=9)
+
+
+def _make_chalkboard() -> Image.Image:
+    # Matte dusty green blackboard with subtle chalk smears & ink rim highlight
+    img = _wash_rgb(770, (36, 62, 50), (48, 78, 62), grid_n=4).convert("RGBA")
+    d = ImageDraw.Draw(img)
+    rng = random.Random(775)
+    for _ in range(18):
+        x0 = rng.randint(36, SIZE - 90)
+        y0 = rng.randint(48, SIZE - 48)
+        d.line([(x0, y0), (x0 + rng.randint(26, 72), y0 + rng.randint(-6, 6))], fill=(228, 232, 222, rng.randint(24, 52)), width=2)
+    d.line([(96, 190), (220, 184), (310, 196)], fill=(232, 236, 226, 48), width=3)
     return img.convert("RGB")
 
 
 def _make_bar_brick() -> Image.Image:
-    f = _fbm_field(801, octaves=(8, 22, 48), weights=(0.5, 0.3, 0.2))
-    base = _blend_from_noise(f, (86, 42, 40), (126, 62, 54))
-    brick = _apply_grout_lines(base, cols=4, rows=10, grout_col=(34, 22, 24), grout_w=4, stagger=True, bevel_light=10, seed=802).convert("RGBA")
+    # Muted burgundy-plum brick wall + dark wood lower paneling matching memories/call/bg.png
+    base = _wash_rgb(801, (92, 48, 52), (114, 60, 62), grid_n=5)
+    brick = _inked_tiles(base, cols=4, rows=10, stagger=True, seed=802, line_w=3, jitter=1.4, cracks=6, tone_var=11).convert("RGBA")
     d = ImageDraw.Draw(brick)
-    d.rectangle([0, int(SIZE * 0.68), SIZE, SIZE], fill=(42, 26, 22, 215))
-    d.line([(0, int(SIZE * 0.68)), (SIZE, int(SIZE * 0.68))], fill=(26, 14, 12, 240), width=6)
+    rng = random.Random(809)
+    py = int(SIZE * 0.68)
+    d.rectangle([0, py, SIZE, SIZE], fill=(56, 36, 32, 250))
+    _hand_line(d, (0, py), (SIZE, py), (*INK, 240), 4, rng, 0.9, 18)
+    for cx in range(64, SIZE, 128):
+        d.rectangle([cx - 46, py + 24, cx + 46, SIZE - 18], outline=(*INK, 190), width=3)
     return brick.convert("RGB")
 
 
 def _make_road_asphalt() -> Image.Image:
-    f = _fbm_field(901, octaves=(10, 26, 64), weights=(0.40, 0.35, 0.25))
-    base = _blend_from_noise(f, (20, 22, 30), (36, 40, 52)).convert("RGBA")
-    d = ImageDraw.Draw(base)
-    # Soft wet shoulder sheen & dashed highway center stripes
+    # Matte wet dark charcoal night road matching door_crash.png & memories/crash/bg.png
+    img = _wash_rgb(901, (48, 53, 64), (60, 66, 78), grid_n=5).convert("RGBA")
+    d = ImageDraw.Draw(img)
+    rng = random.Random(905)
+    # Shoulder guidelines
+    _hand_line(d, (32, 0), (32, SIZE), (186, 186, 190, 145), 6, rng, 0.9, 16)
+    _hand_line(d, (SIZE - 32, 0), (SIZE - 32, SIZE), (186, 186, 190, 145), 6, rng, 0.9, 16)
+    # Dashed yellow center stripes with espresso edges
     for y in range(28, SIZE, 128):
-        d.rounded_rectangle([SIZE // 2 - 7, y, SIZE // 2 + 7, y + 66], radius=3, fill=(214, 178, 72, 210))
-    # Subtle side shoulder lines
-    d.rectangle([28, 0, 35, SIZE], fill=(185, 190, 200, 120))
-    d.rectangle([SIZE - 35, 0, SIZE - 28, SIZE], fill=(185, 190, 200, 120))
-    return base.filter(ImageFilter.GaussianBlur(radius=0.7)).convert("RGB")
+        d.rounded_rectangle([SIZE // 2 - 8, y, SIZE // 2 + 8, y + 66], radius=3, fill=(214, 178, 86, 225), outline=(*INK, 185), width=2)
+    # Hand-inked asphalt cracks
+    for _ in range(10):
+        cx = rng.randint(54, SIZE - 54)
+        cy = rng.randint(24, SIZE - 48)
+        d.line([(cx, cy), (cx + rng.randint(-18, 18), cy + 28), (cx + rng.randint(-26, 26), cy + 58)], fill=(*INK, 170), width=2)
+    return img.convert("RGB")
 
 
-def _make_spirit_flame() -> Image.Image:
-    """Smooth ethereal teardrop spirit-wisp alpha mask (white RGB + smooth radial glow & wispy tail)."""
-    img = Image.new("RGBA", (SIZE, SIZE), (255, 255, 255, 0))
-    px = img.load()
-    cx = SIZE * 0.5
-    cy = SIZE * 0.60
-    for y in range(SIZE):
-        ny = (y - cy) / (SIZE * 0.34)
-        for x in range(SIZE):
-            nx = (x - cx) / (SIZE * 0.28)
-            # Teardrop squeeze tapering upward as flame rises (-ny)
-            taper = max(0.28, 1.0 - max(0.0, -ny) * 0.52)
-            dx = nx / taper
-            # Subtle organic tail sway near tip
-            sway = math.sin(ny * 3.8) * 0.08 * max(0.0, -ny)
-            d = math.sqrt((dx + sway) * (dx + sway) + ny * ny)
-            halo = math.exp(-d * d * 2.2) * 0.65
-            core = math.exp(-d * d * 8.5) * 0.95
-            val = min(1.0, halo + core)
-            # Fade gently near borders
-            edge = min(x, SIZE - 1 - x, y, SIZE - 1 - y) / 48.0
-            val *= max(0.0, min(1.0, edge))
-            px[x, y] = (255, 255, 255, int(val * 255.0))
-    return img
+def _make_grass_verge() -> Image.Image:
+    # Dark stormy night roadside verge with tiny hand-inked grass tufts
+    img = _wash_rgb(940, (44, 54, 46), (56, 68, 58), grid_n=5).convert("RGBA")
+    d = ImageDraw.Draw(img)
+    rng = random.Random(941)
+    for _ in range(44):
+        gx = rng.randint(16, SIZE - 16)
+        gy = rng.randint(20, SIZE - 12)
+        for dx, h in ((-5, 11), (0, 14), (5, 10)):
+            d.line([(gx, gy), (gx + dx, gy - h)], fill=(*INK, 175), width=2)
+    return img.convert("RGB")
 
 
 def main() -> None:
@@ -232,13 +306,14 @@ def main() -> None:
         "corridor_stone.png": _make_corridor_stone,
         "alley_cobble.png": _make_alley_cobble,
         "alley_plaster.png": _make_alley_plaster,
-        "class_parquet.png": lambda: _make_wood_grain(601, (108, 76, 48), (154, 112, 74), 4, 8, True),
+        "class_parquet.png": _make_class_floor,
         "class_wall.png": _make_class_wall,
-        "wood_oak.png": lambda: _make_wood_grain(651, (112, 74, 44), (156, 108, 68), 1, 2, False),
-        "bar_wood.png": lambda: _make_wood_grain(751, (44, 28, 24), (72, 46, 38), 3, 6, True),
+        "wood_oak.png": lambda: _make_wood(651, (112, 82, 58), (134, 98, 70), 2, 2, False),
+        "chalkboard.png": _make_chalkboard,
+        "bar_wood.png": lambda: _make_wood(751, (64, 40, 34), (82, 52, 44), 3, 6, True),
         "bar_brick.png": _make_bar_brick,
         "road_asphalt.png": _make_road_asphalt,
-        "spirit_flame.png": _make_spirit_flame,
+        "grass_verge.png": _make_grass_verge,
     }
     for name, fn in builders.items():
         path = OUT_DIR / name

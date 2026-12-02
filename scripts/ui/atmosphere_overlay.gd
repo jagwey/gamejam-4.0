@@ -2,10 +2,11 @@ extends CanvasLayer
 ## Global atmospheric layer (autoload "Atmosphere", layer 20):
 ## - Applies the unified UITheme to the SceneTree root on startup
 ## - Renders subtle vignette + film grain shader across the game
-## - Provides smooth fade_out / fade_in / mood shifts for doors, echoes and prologues
+## - Provides warm dark espresso ink fade_out / fade_in / mood shifts for doors, echoes and prologues
 
 const SHADER := preload("res://assets/shaders/vignette_grain.gdshader")
 const UI := preload("res://scripts/ui/ui_theme.gd")
+const ESPRESSO_CURTAIN := Color(0.055, 0.038, 0.042, 1.0)
 
 var _fx_rect: ColorRect
 var _mat: ShaderMaterial
@@ -34,7 +35,7 @@ func _ready() -> void:
 	_curtain = ColorRect.new()
 	_curtain.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_curtain.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_curtain.color = Color(0.0, 0.0, 0.0, 0.0)
+	_curtain.color = Color(ESPRESSO_CURTAIN.r, ESPRESSO_CURTAIN.g, ESPRESSO_CURTAIN.b, 0.0)
 	add_child(_curtain)
 
 
@@ -67,7 +68,7 @@ func set_pulse(amount: float, color: Color = Color(0.9, 0.35, 0.25, 1.0)) -> voi
 	_mat.set_shader_parameter("pulse_color", color)
 
 
-func fade_out(duration: float = 0.6, color: Color = Color(0.02, 0.02, 0.04, 1.0)) -> void:
+func fade_out(duration: float = 0.6, color: Color = ESPRESSO_CURTAIN) -> void:
 	if _fade_tween:
 		_fade_tween.kill()
 	_curtain.color = Color(color.r, color.g, color.b, _curtain.color.a)
