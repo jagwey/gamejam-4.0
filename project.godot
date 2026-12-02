@@ -10,7 +10,7 @@ config/description="Kanatlarını tasarla, rüzgarı arkana al"
 config/version="3.6.4"
 run/main_scene="res://scenes/title.tscn"
 config/features=PackedStringArray("4.7")
-config/icon="res://assets/ui/icon.png"
+config/icon="res://assets/ui/app_icon.png"
 
 [autoload]
 
