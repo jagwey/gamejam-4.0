@@ -658,7 +658,7 @@ func _end_and_check(main: Node, expected: StringName, check_team: bool) -> void:
 	await _frames(5)
 	_check(ending.is_playing, "%s: 3D ending started at portal" % expected)
 
-	var deadline := Time.get_ticks_msec() + 25000
+	var deadline := Time.get_ticks_msec() + 45000
 	var saw_epilogue := false
 	var saw_credits := false
 	var names := {}
@@ -692,6 +692,8 @@ func _end_and_check(main: Node, expected: StringName, check_team: bool) -> void:
 	elif expected == &"hell":
 		_check(ending.hell_wisps_merged, "hell: black wisps merged")
 		_check(ending.hell_rope_pulled, "hell: rope pulled the soul down")
+		_check(ending._hell_anim_active, "hell: burning hero strip visible beneath KÜL")
+		_check(ending.HELL_BURN_FPS < 6.0, "hell: burning hero frame rate slowed down (%0.1f fps)" % ending.HELL_BURN_FPS)
 	if check_team:
 		_check(not names.has("GameJam 4.0"), "credits: no GameJam 4.0 line under the title")
 	if check_team:

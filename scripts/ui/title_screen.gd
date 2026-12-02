@@ -1,5 +1,5 @@
 extends Control
-## Resimsel 2D Ana Menü — Esinti v3.6.3:
+## Resimsel 2D Ana Menü — Esinti v3.6.4:
 ##   - %100 ekibin gerçek çizimleri (hero_spirit_cut.png, ending_heaven_cut.png,
 ##     mini_spirit_gold/blue.png, wind_brush.png, feather_gold.png) + ressamvari 2D arka plan.
 ##   - Eski kutu 3D koridor, sahte ters yansıma ve beyaz parşömen fırça barı kaldırıldı.

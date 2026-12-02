@@ -5,7 +5,7 @@ extends CanvasLayer
 signal rolled
 
 const UI := preload("res://scripts/ui/ui_theme.gd")
-const DURATION := 20.0
+const DURATION := 30.0
 const ENTRIES := [
 	["E S İ N T İ", 92, &"title"],
 	["", 34, &"space"],

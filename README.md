@@ -3,16 +3,16 @@
 > *Kanatlarını seçimler örer; rüzgârı arkana al.*
 
 [![Motor](https://img.shields.io/badge/Godot-4.7.2-478cbf?logo=godotengine&logoColor=white)](https://godotengine.org/)
-[![Sürüm](https://img.shields.io/badge/S%C3%BCr%C3%BCm-v3.6.3-e8c56b)](https://github.com/jagwey/gamejam-4.0/releases/latest)
+[![Sürüm](https://img.shields.io/badge/S%C3%BCr%C3%BCm-v3.6.4-e8c56b)](https://github.com/jagwey/gamejam-4.0/releases/latest)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2064--bit-2b2d42)](https://github.com/jagwey/gamejam-4.0/releases/latest)
 
 **Esinti**, **GameJam 4.0** için Godot 4.7.2 ile geliştirilen, el çizimi HD-2D karakterlerin gerçek 3D mekânlarla buluştuğu anlatı odaklı bir **Araf yolculuğu** oyunudur. Öldükten sonra Araf koridorunda gözlerini tek kırık kanatla açan bir ruhun, dört kilit anısını yeniden yaşayarak verdiği kararlarla kanatlarını — ve nihai yazgısını — örmesini konu alır.
 
 <p align="center">
-  <img src="docs/screenshots/01_title.png" alt="Esinti v3.6.3 Ana Menü" width="90%" />
+  <img src="docs/screenshots/01_title.png" alt="Esinti v3.6.4 Ana Menü" width="90%" />
 </p>
 
-- **İndir ve Oyna (Windows):** [Son Sürüm (`v3.6.3`)](https://github.com/jagwey/gamejam-4.0/releases/latest)
+- **İndir ve Oyna (Windows):** [Son Sürüm (`v3.6.4`)](https://github.com/jagwey/gamejam-4.0/releases/latest)
 - **GameJam Sunumu:** [presentation/Esinti_GameJam_Sunum.pptx](presentation/Esinti_GameJam_Sunum.pptx)
 - **Ses ve Müzik Atıfları:** [assets/audio/ATTRIBUTION.md](assets/audio/ATTRIBUTION.md)
 

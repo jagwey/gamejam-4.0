@@ -23,6 +23,7 @@ const HEADLINES := {
 }
 const HELL_BURN_STRIP := "res://assets/art/hero_hell_burn_strip.png"
 const HELL_BURN_FRAMES := 6
+const HELL_BURN_FPS := 5.2
 const QUOTES := {
 	&"heaven": "Önemli olan günahlarınız değil, o günahlarınızdan vazgeçip doğru yolu bulmaktır.",
 	&"hell": "Vazgeçmediğin her günah, seni aşağı çeken bir düğüm oldu.",
@@ -251,10 +252,10 @@ func _process(delta: float) -> void:
 	if _sheen and is_instance_valid(_sheen):
 		_sheen.queue_redraw()
 	if _hell_3d_spr and is_instance_valid(_hell_3d_spr) and _hell_3d_spr.hframes > 1:
-		_hell_3d_spr.frame = int(_hell_t * 9.0) % _hell_3d_spr.hframes
+		_hell_3d_spr.frame = int(_hell_t * 5.5) % _hell_3d_spr.hframes
 
 	if _hell_anim_active and _hell_atlas and _hell_tex:
-		var f_idx := int(_hell_t * 8.5) % HELL_BURN_FRAMES
+		var f_idx := int(_hell_t * HELL_BURN_FPS) % HELL_BURN_FRAMES
 		var fw := float(_hell_tex.get_width()) / float(HELL_BURN_FRAMES)
 		var fh := float(_hell_tex.get_height())
 		_hell_atlas.region = Rect2(fw * float(f_idx), 0.0, fw, fh)
@@ -369,7 +370,7 @@ func play(player: Player3D, forced_kind: StringName = &"") -> void:
 	tq.tween_property(_headline, "modulate:a", 1.0, 1.1).set_trans(Tween.TRANS_SINE)
 	tq.tween_property(_quote, "modulate:a", 1.0, 1.4).set_trans(Tween.TRANS_SINE)
 	await tq.finished
-	await get_tree().create_timer(2.4).timeout
+	await get_tree().create_timer(3.0 if kind == &"hell" else 2.4).timeout
 
 	await _play_epilogue()
 	if credits_enabled:
@@ -1073,9 +1074,9 @@ func _choreo_hell(player: Player3D) -> void:
 	stage_phase = "wisps"
 	Audio.play_sfx("black_wisp", -7.0, 0.82)
 	var tb := create_tween().set_parallel(true)
-	tb.tween_property(self, "_rope_grow", 1.0, 2.0).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	tb.tween_property(self, "_rope_merge", 1.0, 1.3).set_delay(0.6).set_trans(Tween.TRANS_SINE)
-	tb.tween_property(self, "_chain_heat", 0.55, 1.8).set_trans(Tween.TRANS_SINE)
+	tb.tween_property(self, "_rope_grow", 1.0, 2.35).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tb.tween_property(self, "_rope_merge", 1.0, 1.55).set_delay(0.75).set_trans(Tween.TRANS_SINE)
+	tb.tween_property(self, "_chain_heat", 0.55, 2.15).set_trans(Tween.TRANS_SINE)
 	await tb.finished
 	hell_wisps_merged = true
 
@@ -1083,17 +1084,17 @@ func _choreo_hell(player: Player3D) -> void:
 	stage_phase = "rope"
 	Audio.play_sfx("rope_snap_hook", -1.5)
 	var th := create_tween()
-	th.tween_property(self, "_rope_hook", 1.0, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	th.parallel().tween_property(self, "_chain_wrap", 1.0, 0.65).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	th.parallel().tween_property(self, "_chain_heat", 0.95, 0.65)
+	th.tween_property(self, "_rope_hook", 1.0, 0.42).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	th.parallel().tween_property(self, "_chain_wrap", 1.0, 0.78).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	th.parallel().tween_property(self, "_chain_heat", 0.95, 0.78)
 	th.tween_callback(func(): Audio.play_sfx("rope_tension", -2.5))
-	th.tween_property(self, "_rope_taut", 1.0, 0.30)
-	th.parallel().tween_property(self, "_rope_vib", 1.5, 0.30)
-	th.parallel().tween_property(self, "_stage_shake", 14.0, 0.16)
-	th.parallel().tween_property(_stage_hero, "position:y", _stage_hero.position.y + 24.0, 0.30).set_trans(Tween.TRANS_QUAD)
-	th.tween_property(self, "_stage_shake", 3.5, 0.45)
+	th.tween_property(self, "_rope_taut", 1.0, 0.36)
+	th.parallel().tween_property(self, "_rope_vib", 1.5, 0.36)
+	th.parallel().tween_property(self, "_stage_shake", 14.0, 0.20)
+	th.parallel().tween_property(_stage_hero, "position:y", _stage_hero.position.y + 24.0, 0.36).set_trans(Tween.TRANS_QUAD)
+	th.tween_property(self, "_stage_shake", 3.5, 0.54)
 	await th.finished
-	await get_tree().create_timer(0.45).timeout
+	await get_tree().create_timer(0.54).timeout
 
 	# 3) soul struggles upward — glowing hot chains flare up and shake violently!
 	stage_phase = "resist"
@@ -1101,41 +1102,41 @@ func _choreo_hell(player: Player3D) -> void:
 	var hy := _stage_hero.position.y
 	var hx := _stage_hero.position.x
 	var tr := create_tween()
-	tr.tween_property(_stage_hero, "position:y", hy - 44.0, 0.30).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tr.parallel().tween_property(self, "_rope_vib", 3.0, 0.30)
-	tr.parallel().tween_property(self, "_chain_heat", 1.45, 0.30)
-	tr.parallel().tween_property(self, "_stage_shake", 22.0, 0.25)
+	tr.tween_property(_stage_hero, "position:y", hy - 44.0, 0.36).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tr.parallel().tween_property(self, "_rope_vib", 3.0, 0.36)
+	tr.parallel().tween_property(self, "_chain_heat", 1.45, 0.36)
+	tr.parallel().tween_property(self, "_stage_shake", 22.0, 0.30)
 	for k in 7:
-		tr.tween_property(_stage_hero, "position:x", hx + (11.0 if k % 2 == 0 else -11.0), 0.05)
-		tr.parallel().tween_property(_stage_hero, "rotation", deg_to_rad(2.4 if k % 2 == 0 else -2.4), 0.05)
-	tr.tween_property(_stage_hero, "position:x", hx, 0.05)
-	tr.parallel().tween_property(_stage_hero, "rotation", 0.0, 0.05)
-	tr.tween_property(_stage_hero, "position:y", hy - 22.0, 0.22)
+		tr.tween_property(_stage_hero, "position:x", hx + (11.0 if k % 2 == 0 else -11.0), 0.062)
+		tr.parallel().tween_property(_stage_hero, "rotation", deg_to_rad(2.4 if k % 2 == 0 else -2.4), 0.062)
+	tr.tween_property(_stage_hero, "position:x", hx, 0.06)
+	tr.parallel().tween_property(_stage_hero, "rotation", 0.0, 0.06)
+	tr.tween_property(_stage_hero, "position:y", hy - 22.0, 0.26)
 	await tr.finished
-	await get_tree().create_timer(0.2).timeout
+	await get_tree().create_timer(0.25).timeout
 
 	# 4) violently yanked downward into roaring flames and ash black
 	stage_phase = "pull"
 	Audio.play_sfx("drag_down", -1.0)
 	var tp := create_tween().set_parallel(true)
-	tp.tween_property(self, "_stage_shake", 18.0, 0.25)
-	tp.tween_property(self, "_chain_heat", 1.65, 0.5)
-	tp.tween_property(self, "_rope_vib", 2.4, 0.6)
-	tp.tween_property(_stage_hero, "position:y", 1280.0, 1.55).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tp.tween_property(_stage_hero, "modulate", Color(0.95, 0.36, 0.22), 1.0)
-	tp.tween_property(under, "modulate:a", 0.75, 0.8)
-	tp.tween_property(_stage_glow, "modulate:a", 0.90, 0.9)
-	tp.tween_property(dark, "color:a", 0.95, 0.95).set_delay(1.0)
-	tp.tween_callback(func(): Audio.play_sfx("heavy_impact_dark", -1.5)).set_delay(1.15)
+	tp.tween_property(self, "_stage_shake", 18.0, 0.32)
+	tp.tween_property(self, "_chain_heat", 1.65, 0.65)
+	tp.tween_property(self, "_rope_vib", 2.4, 0.75)
+	tp.tween_property(_stage_hero, "position:y", 1280.0, 2.00).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tp.tween_property(_stage_hero, "modulate", Color(0.95, 0.36, 0.22), 1.30)
+	tp.tween_property(under, "modulate:a", 0.75, 1.00)
+	tp.tween_property(_stage_glow, "modulate:a", 0.90, 1.15)
+	tp.tween_property(dark, "color:a", 0.95, 1.10).set_delay(1.35)
+	tp.tween_callback(func(): Audio.play_sfx("heavy_impact_dark", -1.5)).set_delay(1.50)
 	if player:
-		tp.tween_property(player, "global_position:y", -4.8, 1.55).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		tp.tween_property(player, "global_position:y", -4.8, 2.00).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	await tp.finished
 	_stage_shake = 0.0
 	if _stage and is_instance_valid(_stage):
 		_stage.position = Vector2.ZERO
 		_stage.rotation = 0.0
 	hell_rope_pulled = true
-	await get_tree().create_timer(0.25).timeout
+	await get_tree().create_timer(0.30).timeout
 
 
 func _choreo_void(player: Player3D) -> void:
@@ -1165,15 +1166,13 @@ func _reveal_ending_art(ending_kind: StringName) -> void:
 		await get_tree().create_timer(0.4).timeout
 		return
 	if ending_kind == &"hell" and _stage and is_instance_valid(_stage):
-		# v3.6.2 (EK NOT 9): dragged into the dark -> the screen stays black -> quote card
-		_hell_anim_active = false
-		_curtain.color = Color(0.015, 0.005, 0.012, 1.0)
-		var th := create_tween()
-		th.tween_property(_stage, "modulate:a", 0.0, 0.6)
-		th.tween_callback(_free_stage)
-		await th.finished
-		return
-	if _stage and is_instance_valid(_stage):
+		# v3.6.4: dissolve chain stage cleanly into the slow-burning cracked-rock hero under KÜL
+		_curtain.color = Color(0.03, 0.01, 0.015, 1.0)
+		var ts := create_tween()
+		ts.tween_property(_stage, "modulate:a", 0.0, 0.55)
+		ts.tween_callback(_free_stage)
+		await ts.finished
+	elif _stage and is_instance_valid(_stage):
 		var tf := create_tween()
 		tf.tween_property(_stage, "modulate:a", 0.0, 0.5)
 		tf.tween_callback(_free_stage)
@@ -1202,9 +1201,9 @@ func _reveal_ending_art(ending_kind: StringName) -> void:
 			var tw := create_tween().set_parallel(true)
 			tw.tween_property(_curtain, "color", Color(0.055, 0.018, 0.016, 1.0), 0.7)
 			tw.tween_property(_art_rect, "modulate:a", 1.0, 1.0).set_trans(Tween.TRANS_SINE)
-			tw.tween_property(_art_rect, "scale", Vector2(1.04, 1.04), 3.6).set_trans(Tween.TRANS_SINE)
+			tw.tween_property(_art_rect, "scale", Vector2(1.04, 1.04), 4.6).set_trans(Tween.TRANS_SINE)
 			tw.tween_property(_hell_glow, "modulate:a", 0.44, 1.0)
-			await get_tree().create_timer(1.1).timeout
+			await get_tree().create_timer(1.3).timeout
 			return
 
 	_hell_anim_active = false
