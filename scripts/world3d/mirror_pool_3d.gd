@@ -4,8 +4,8 @@ extends Node3D
 ## Animated mirror_water.gdshader ripples + dynamic reflection of the team's 3 artworks.
 
 const WATER_TEX_HEAVEN := "res://assets/art/ending_heaven_cut.png"
-const WATER_TEX_HELL := "res://assets/art/ending_hell_cut.png"
-const WATER_TEX_VOID := "res://assets/art/hero_one_wing_cut.png"
+const WATER_TEX_HELL := "res://assets/art/hero_spirit_sad.png"
+const WATER_TEX_VOID := "res://assets/art/hero_spirit_cut.png"
 
 var triggered := false
 var _ref_spr: Sprite3D

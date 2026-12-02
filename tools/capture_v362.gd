@@ -169,7 +169,7 @@ func _shoot_ending(main: Node, kind: String, yellow: int, black: int) -> void:
 		var ph: String = ending.stage_phase
 		if ph != "" and not phases.has(ph):
 			phases[ph] = true
-			var delay := {"flash": 0.3, "wings": 1.2, "orbs": 1.6, "heaven": 1.6, "wisps": 1.1, "rope": 0.75, "resist": 0.3, "pull": 1.0}
+			var delay := {"flash": 0.3, "wings": 1.2, "orbs": 1.6, "heaven": 1.6, "wisps": 1.1, "rope": 0.65, "resist": 0.32, "pull": 0.85, "void": 0.9}
 			await _wait(float(delay.get(ph, 0.8)))
 			await _shot("end_%s_%d_%s" % [kind, phases.size(), ph])
 		if not quote_shot and ending._quote.visible and ending._quote.modulate.a > 0.98:
@@ -188,6 +188,55 @@ func _run() -> void:
 	_dialog = root.get_node("Dialog")
 	_gs = root.get_node("GameState")
 	var only := OS.get_environment("CAP_ONLY")
+	if only == "v363":
+		# 1) New 2D Title Screen
+		var title: Node = load("res://scenes/title.tscn").instantiate()
+		root.add_child(title)
+		await _wait(1.3)
+		await _shot("v363_title")
+		title.queue_free()
+		await _frames(4)
+		_gs.reset()
+
+		# 2) Prologue Panels 1, 2, 3, 6 + Corridor Start
+		var m0: Node = load(MAIN).instantiate()
+		m0.skip_intro = false
+		root.add_child(m0)
+		await _wait(3.2)
+		await _shot("v363_prologue_1")
+		m0.prologue.advance()
+		await _wait(2.8)
+		await _shot("v363_prologue_2")
+		m0.prologue.advance()
+		await _wait(2.6)
+		await _shot("v363_prologue_3")
+		m0.prologue.advance()
+		await _wait(1.2)
+		m0.prologue.advance()
+		await _wait(1.2)
+		m0.prologue.advance()
+		await _wait(3.2)
+		await _shot("v363_prologue_6")
+		m0.prologue.skip_all()
+		await _wait_until(func(): return not m0.prologue.is_playing, 10.0)
+		await _wait(0.8)
+		m0.player.global_position = Vector3(0.0, 0.0, -8.5)
+		m0.player.snap_camera()
+		await _wait(0.4)
+		await _shot("v363_corridor")
+		m0.queue_free()
+		await _frames(4)
+
+		# 3) Heaven, Fiery Chained Hell & Void Endings
+		for spec in [["heaven", 4, 0], ["hell", 0, 4], ["void", 2, 2]]:
+			_gs.reset()
+			var me: Node = await _new_main()
+			await _shoot_ending(me, spec[0], spec[1], spec[2])
+			me.queue_free()
+			await _frames(4)
+		print("CAPTURE DONE")
+		quit(0)
+		return
 	if only == "heaven" or only == "hell" or only == "endings":
 		for spec in [["heaven", 4, 0], ["hell", 0, 4]]:
 			if only != "endings" and only != spec[0]:

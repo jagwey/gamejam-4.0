@@ -14,7 +14,7 @@ const MUSIC := {&"heaven": "heaven_rise", &"hell": "hell_drag", &"void": "emptin
 const ART_PATHS := {
 	&"heaven": "res://assets/art/ending_heaven.png",
 	&"hell": "res://assets/art/ending_hell.png",
-	&"void": "res://assets/art/hero_one_wing.png",
+	&"void": "res://assets/art/hero_spirit_sad.png",
 }
 const HEADLINES := {
 	&"heaven": "ESİNTİ",
@@ -58,7 +58,8 @@ var _epilogue_bg: ColorRect
 ## yellow orbs become the esinti -> heaven; hell = black wisps merge into a rope
 ## that reaches up and drags the soul down. The flags are read by smoke/capture.
 const WingArt := preload("res://scripts/ui/wing_art.gd")
-const HERO_ART := "res://assets/style/hero_master_cut.png"
+const HERO_ART := "res://assets/art/hero_spirit_cut.png"
+const HERO_SAD_ART := "res://assets/art/hero_spirit_sad.png"
 const HEAVEN_ART := "res://assets/art/ending_heaven_cut.png"	# cut whole from assets/style/heaven_master.jpg
 const HEAVEN_BG := Color(0.137, 0.137, 0.137)	# the drawing's own dark grey (35,35,35)
 const HEAVEN_CENTER := Vector2(960, 610)
@@ -66,6 +67,16 @@ const HEAVEN_H := 600.0
 const GLOW_TEX := "res://assets/fx/glow_soft.png"
 const ORB_TEX := "res://assets/fx/wisp_yellow.png"
 const BLACK_WISP_TEX := "res://assets/fx/wisp_black.png"
+const EMBER_TEX := "res://assets/fx/ink_ember.png"
+const SIL_GLOW_SHADER := """
+shader_type canvas_item;
+void fragment() {
+	vec4 c = texture(TEXTURE, UV) * COLOR;
+	float lum = max(c.r, max(c.g, c.b));
+	float body = smoothstep(0.42, 0.78, lum);
+	COLOR = vec4(c.rgb, c.a * body);
+}
+"""
 var heaven_flash_done := false
 var heaven_wings_open := false
 var heaven_orbs_rose := false
@@ -88,7 +99,11 @@ var _rope_taut := 0.0
 var _rope_merge := 0.0
 var _rope_hook := 0.0
 var _rope_vib := 0.0
+var _chain_wrap := 0.0
+var _chain_heat := 0.0
+var _stage_shake := 0.0
 var _beams: Array = []
+var _front_chains: Array = []
 var _sky_light := 0.0
 var _ray_amt := 0.0
 var _orb_amt := 0.0
@@ -218,6 +233,14 @@ func _build_ui() -> void:
 
 func _process(delta: float) -> void:
 	_hell_t += delta
+	if _stage and is_instance_valid(_stage) and _stage_shake > 0.01:
+		_stage.position = Vector2(
+			sin(_hell_t * 68.0) * _stage_shake + cos(_hell_t * 113.0) * _stage_shake * 0.45,
+			cos(_hell_t * 79.0) * _stage_shake * 0.85 + sin(_hell_t * 97.0) * _stage_shake * 0.35)
+		_stage.rotation = sin(_hell_t * 53.0) * deg_to_rad(_stage_shake * 0.08)
+	elif _stage and is_instance_valid(_stage) and kind == &"hell":
+		_stage.position = _stage.position.lerp(Vector2.ZERO, delta * 14.0)
+		_stage.rotation = lerpf(_stage.rotation, 0.0, delta * 14.0)
 	if _stage_fx and is_instance_valid(_stage_fx):
 		_stage_fx.queue_redraw()
 	for c in _redraw:
@@ -458,10 +481,7 @@ func _hero_anchor(fy: float) -> Vector2:
 
 
 func _draw_stage_fx() -> void:
-	if _stage_fx == null:
-		return
-	if kind == &"hell":
-		_draw_hell_beams_and_ropes()
+	pass
 
 
 # ------------------------------------------------------------ v3.6.2 (EK NOT 9) heaven
@@ -634,6 +654,11 @@ func _choreo_heaven(player: Player3D) -> void:
 	# scaled (breathing) and given an additive glow of its own pixels; never redrawn.
 	_stage_hero = _stage_img(_stage_tex(HEAVEN_ART), HEAVEN_CENTER, HEAVEN_H)
 	_stage_hero.modulate = Color(1, 1, 1, 0)
+	var sh := Shader.new()
+	sh.code = SIL_GLOW_SHADER
+	var sm := ShaderMaterial.new()
+	sm.shader = sh
+	_stage_hero.material = sm
 	wing_source = "heaven_master"
 	var rest_y := _stage_hero.position.y
 	_stage_hero.position.y = rest_y + 200.0
@@ -730,89 +755,241 @@ func _choreo_heaven(player: Player3D) -> void:
 	heaven_orbs_rose = true
 
 
-# ------------------------------------------------------------ v3.6.2 (EK NOT 9) hell
-## Rope hook points on the soul's back: the shoulder blades of hero_master_cut (behind it).
-func _back_anchor(side: int) -> Vector2:
+# ------------------------------------------------------------ v3.6.3 hell (fiery front+back chains & shake)
+func _hero_pt(fx: float, fy: float) -> Vector2:
 	if _stage_hero == null or not is_instance_valid(_stage_hero):
-		return Vector2(960, 560)
-	var fx := 0.33 if side < 0 else 0.64
-	var local := Vector2(_stage_hero.size.x * fx, _stage_hero.size.y * 0.47)
+		return Vector2(960, 520)
+	var local := Vector2(_stage_hero.size.x * fx, _stage_hero.size.y * fy)
 	var piv := _stage_hero.pivot_offset
 	var p := piv + (local - piv).rotated(_stage_hero.rotation) * _stage_hero.scale
 	return _stage_hero.position + p
 
 
-func _rope_base(side: int) -> Vector2:
-	return Vector2(960.0 + float(side) * 330.0, 1190.0)
+func _back_anchor(side: int, tier: int = 0) -> Vector2:
+	match tier:
+		1:
+			return _hero_pt(0.24 if side < 0 else 0.76, 0.56)
+		2:
+			return _hero_pt(0.32 if side < 0 else 0.68, 0.76)
+		_:
+			return _hero_pt(0.26 if side < 0 else 0.74, 0.42)
 
 
-func _rope_point(side: int, u: float) -> Vector2:
-	var a := _rope_base(side)
-	var b := _back_anchor(side)
-	# comes up outside the body, then turns in behind the shoulder to the back
-	var ctrl := b + Vector2(float(side) * (230.0 - 60.0 * _rope_taut), 150.0)
+func _rope_base(side: int, tier: int = 0) -> Vector2:
+	return Vector2(960.0 + float(side) * (310.0 + float(tier) * 165.0), 1190.0)
+
+
+func _rope_point(side: int, u: float, tier: int = 0) -> Vector2:
+	var a := _rope_base(side, tier)
+	var b := _back_anchor(side, tier)
+	var spread_x := float(side) * (220.0 - 55.0 * _rope_taut + float(tier) * 65.0)
+	var ctrl := b + Vector2(spread_x, 160.0 + float(tier) * 40.0)
 	var p := a.lerp(ctrl, u).lerp(ctrl.lerp(b, u), u)
 	var bow := sin(u * PI)
-	p.x += sin(u * 5.0 - _hell_t * 2.3 + float(side)) * 22.0 * bow * (1.0 - _rope_taut)
-	p.x += sin(_hell_t * 61.0 + u * 23.0 + float(side) * 1.7) * 3.2 * _rope_taut * _rope_vib * bow
+	p.x += sin(u * 5.2 - _hell_t * 2.5 + float(side) + float(tier)) * 22.0 * bow * (1.0 - _rope_taut * 0.7)
+	p.x += sin(_hell_t * 64.0 + u * 23.0 + float(side) * 1.7 + float(tier) * 2.1) * (4.2 * _rope_vib * bow)
 	return p
 
 
-func _rope_ribbon(c: Control, side: int, u_max: float, w0: float, w1: float, col: Color) -> void:
-	var n := 30
-	var left := PackedVector2Array()
-	var right := PackedVector2Array()
-	var pts: Array = []
-	for i in n + 1:
-		pts.append(_rope_point(side, u_max * float(i) / float(n)))
-	for i in n + 1:
-		var p: Vector2 = pts[i]
-		var q: Vector2 = pts[mini(i + 1, n)] - pts[maxi(i - 1, 0)]
-		var nrm := Vector2(-q.y, q.x).normalized()
-		var w := lerpf(w0, w1, float(i) / float(n)) * 0.5
-		left.append(p + nrm * w)
-		right.append(p - nrm * w)
-	right.reverse()
-	left.append_array(right)
-	c.draw_colored_polygon(left, col)
+func _sample_chain_pts(spec: Dictionary, wrap: float) -> PackedVector2Array:
+	var a: Vector2 = spec["base_a"]
+	var h0 := _hero_pt(float(spec["p0"].x), float(spec["p0"].y))
+	var h1 := _hero_pt(float(spec["p1"].x), float(spec["p1"].y))
+	var h2 := _hero_pt(float(spec["p2"].x), float(spec["p2"].y))
+	var b: Vector2 = spec["base_b"]
+	var pull_shift := Vector2(0.0, _rope_taut * 22.0)
+	h0 += pull_shift * 0.6
+	h1 += pull_shift
+	h2 += pull_shift * 0.6
+	var all_pts := [a, a.lerp(h0, 0.62) + Vector2(spec.get("bow_a", 0.0), 0.0), h0, h1, h2, h2.lerp(b, 0.38) + Vector2(spec.get("bow_b", 0.0), 0.0), b]
+	var out := PackedVector2Array()
+	var steps := 32
+	for i in steps + 1:
+		var t := (float(i) / float(steps)) * clampf(wrap, 0.0, 1.0)
+		var f := t * float(all_pts.size() - 1)
+		var idx := mini(int(f), all_pts.size() - 2)
+		var loc := f - float(idx)
+		var p: Vector2 = all_pts[idx].lerp(all_pts[idx + 1], loc)
+		var vib := sin(_hell_t * 58.0 + t * 21.0 + float(spec["phase"])) * (3.6 * _rope_vib) * sin(t * PI)
+		p.x += vib
+		p.y += cos(_hell_t * 47.0 + t * 17.0) * (1.8 * _rope_vib) * sin(t * PI)
+		out.append(p)
+	return out
 
 
-## Black beams rise and braid into two ropes; the rope ends hook into the soul's back.
-func _draw_hell_beams_and_ropes() -> void:
-	var c := _stage_fx
+func _draw_chain_links(c: Control, pts: PackedVector2Array, link_step: float, link_w: float, heat: float, is_front: bool) -> void:
+	if pts.size() < 2:
+		return
+	var iron_core := Color(0.04, 0.015, 0.025, 0.96)
+	var iron_rim := Color(0.32, 0.10, 0.12, 0.95).lerp(Color(1.0, 0.42, 0.10, 0.98), clampf(heat * 0.65, 0.0, 1.0))
+	var hot_core := Color(1.0, 0.52, 0.12, clampf(heat * 0.85, 0.0, 0.95))
+	c.draw_polyline(pts, iron_core, link_w * 0.65, true)
+
+	var acc := 0.0
+	var idx := 0
+	for i in pts.size() - 1:
+		var p0 := pts[i]
+		var p1 := pts[i + 1]
+		var seg := p0.distance_to(p1)
+		if seg < 0.001:
+			continue
+		var tvec := (p1 - p0) / seg
+		var nvec := Vector2(-tvec.y, tvec.x)
+		while acc <= seg:
+			var pos := p0 + tvec * acc
+			if idx % 2 == 0:
+				var ring := PackedVector2Array()
+				var rx := link_step * 0.56
+				var ry := link_w * 0.54
+				for k in 9:
+					var ang := float(k) / 8.0 * TAU
+					ring.append(pos + tvec * (cos(ang) * rx) + nvec * (sin(ang) * ry))
+				c.draw_polyline(ring, Color(0.06, 0.02, 0.03, 0.98), 4.8 if is_front else 4.0, true)
+				c.draw_polyline(ring, iron_rim, 2.0, true)
+			else:
+				var e0 := pos - tvec * (link_step * 0.45)
+				var e1 := pos + tvec * (link_step * 0.45)
+				c.draw_line(e0, e1, Color(0.05, 0.015, 0.025, 0.98), 6.0 if is_front else 5.0, true)
+				if heat > 0.12:
+					c.draw_line(e0, e1, hot_core, 2.2, true)
+			acc += link_step * 0.82
+			idx += 1
+		acc -= seg
+
+
+func _draw_flame_tongue(c: Control, pos: Vector2, h: float, w: float, lean: float, col_outer: Color, col_inner: Color) -> void:
+	var n := 8
+	var seed_p := pos.x * 0.031 + pos.y * 0.017
+	var pts_l := PackedVector2Array()
+	var pts_r := PackedVector2Array()
+	var cols_l := PackedColorArray()
+	var cols_r := PackedColorArray()
+	var i_l := PackedVector2Array()
+	var i_r := PackedVector2Array()
+	var icol_l := PackedColorArray()
+	var icol_r := PackedColorArray()
+	for s in n:
+		var u := float(s) / float(n - 1)
+		var sway := sin(u * 4.4 - _hell_t * 9.5 + seed_p) * (w * 0.34 * u) + lean * h * 0.22 * u
+		var cx := pos.x + sway
+		var cy := pos.y - u * h
+		var hw := w * 0.52 * sin(clampf(pow(u * 0.92 + 0.08, 0.68), 0.0, 1.0) * PI) * (1.0 - 0.15 * u)
+		hw = maxf(hw, 1.5 if u < 0.98 else 0.0)
+		var fade := pow(1.0 - u, 0.75) * (0.45 + 0.55 * smoothstep(0.0, 0.18, u))
+		var oc := Color(col_outer.r, lerpf(col_outer.g, col_outer.g + 0.16, u), col_outer.b, col_outer.a * fade)
+		pts_l.append(Vector2(cx - hw, cy))
+		pts_r.append(Vector2(cx + hw, cy))
+		cols_l.append(oc)
+		cols_r.append(oc)
+		if u <= 0.78:
+			var iu := u / 0.78
+			var ihw := hw * 0.48 * (1.0 - iu * 0.65)
+			var ic := Color(col_inner.r, col_inner.g, col_inner.b, col_inner.a * pow(1.0 - iu, 0.75))
+			i_l.append(Vector2(cx - ihw, cy))
+			i_r.append(Vector2(cx + ihw, cy))
+			icol_l.append(ic)
+			icol_r.append(ic)
+	pts_r.reverse()
+	cols_r.reverse()
+	pts_l.append_array(pts_r)
+	cols_l.append_array(cols_r)
+	if pts_l.size() >= 3:
+		c.draw_polygon(pts_l, cols_l)
+	i_r.reverse()
+	icol_r.reverse()
+	i_l.append_array(i_r)
+	icol_l.append_array(icol_r)
+	if i_l.size() >= 3:
+		c.draw_polygon(i_l, icol_l)
+
+
+func _draw_chain_flames(c: Control, pts: PackedVector2Array, stride: int, intensity: float, max_h: float) -> void:
+	if pts.size() < 4 or intensity <= 0.03:
+		return
+	var outer := Color(1.0, 0.34, 0.06, clampf(0.58 * intensity, 0.0, 0.85))
+	var inner := Color(1.0, 0.86, 0.36, clampf(0.50 * intensity, 0.0, 0.88))
+	for i in range(2, pts.size() - 1, stride):
+		var p := pts[i]
+		var flicker := 0.70 + 0.35 * sin(_hell_t * 14.0 + float(i) * 1.9)
+		_draw_flame_tongue(c, p, max_h * flicker * clampf(intensity, 0.25, 1.3), max_h * 0.40, sin(float(i)), outer, inner)
+
+
+## Back chains + dark beams behind the soul.
+func _draw_hell_back_chains(c: Control) -> void:
 	if _rope_grow <= 0.01:
 		return
 	for side in [-1, 1]:
-		# loose beams converge onto the rope path as _rope_merge goes 0 -> 1
 		for b in _beams:
 			if int(b["side"]) != side:
 				continue
 			var pts := PackedVector2Array()
-			var k := 22
+			var k := 20
 			for i in k + 1:
 				var u := _rope_grow * float(i) / float(k)
-				var p := _rope_point(side, u)
+				var p := _rope_point(side, u, 0)
 				var spread := (1.0 - _rope_merge) * (1.0 - u * 0.55)
 				p.x += float(b["off"]) * spread + sin(u * 7.0 + _hell_t * float(b["spd"]) + float(b["ph"])) * 16.0 * spread
 				pts.append(p)
 			var a: float = float(b["a"]) * (1.0 - 0.85 * _rope_merge)
 			c.draw_polyline(pts, Color(0.02, 0.01, 0.02, a * 0.22), float(b["w"]) * 3.4, true)
 			c.draw_polyline(pts, Color(0.02, 0.01, 0.02, a), float(b["w"]), true)
-		if _rope_merge > 0.01:
-			var m := _rope_merge
-			_rope_ribbon(c, side, _rope_grow, 34.0 * m, 13.0 * m, Color(0.03, 0.012, 0.025, 1.0))
-			_rope_ribbon(c, side, _rope_grow, 14.0 * m, 5.0 * m, Color(0.16, 0.06, 0.13, 0.85))
+		if _rope_merge > 0.02:
+			for tier in 3:
+				var pts := PackedVector2Array()
+				var n := 24
+				for j in n + 1:
+					pts.append(_rope_point(side, _rope_grow * float(j) / float(n), tier))
+				_draw_chain_links(c, pts, 28.0 - float(tier) * 2.0, (20.0 - float(tier) * 2.0) * _rope_merge, _chain_heat * 0.85, false)
 		if _rope_hook > 0.01:
-			# hook: a short dark claw curling over the shoulder blade (behind the soul)
-			var e := _back_anchor(side)
-			var arc := PackedVector2Array()
-			var seg := 12
-			var hc := e + Vector2(0.0, -18.0)
-			for j in seg + 1:
-				var ang := PI * 0.5 - float(side) * PI * 1.3 * _rope_hook * float(j) / float(seg)
-				arc.append(hc + Vector2(cos(ang), sin(ang)) * 18.0)
-			c.draw_polyline(arc, Color(0.03, 0.012, 0.025, 1.0), 12.0, true)
-			c.draw_circle(e, 13.0, Color(0.03, 0.012, 0.025, 1.0))
+			for tier in 2:
+				var e := _back_anchor(side, tier)
+				var arc := PackedVector2Array()
+				var hc := e + Vector2(0.0, -16.0)
+				for j in 11:
+					var ang := PI * 0.5 - float(side) * PI * 1.25 * _rope_hook * float(j) / 10.0
+					arc.append(hc + Vector2(cos(ang), sin(ang)) * 18.0)
+				c.draw_polyline(arc, Color(0.05, 0.015, 0.025, 1.0), 11.0, true)
+				c.draw_circle(e, 11.0, Color(0.18, 0.04, 0.05, 1.0))
+
+
+## Additive abyss inferno and embers behind hero.
+func _draw_hell_back_fire(c: Control) -> void:
+	if _chain_heat <= 0.03:
+		return
+	var fi := _chain_heat
+	var sz := c.size
+	for k in 22:
+		var u := float(k) / 21.0
+		var fx := sz.x * lerpf(0.04, 0.96, u) + sin(float(k) * 2.3) * 18.0
+		var center_w := 0.55 + 0.65 * sin(u * PI)
+		var fh := (115.0 + 105.0 * (0.5 + 0.5 * sin(_hell_t * 3.9 + float(k) * 1.7))) * center_w * clampf(fi, 0.25, 1.35)
+		_draw_flame_tongue(c, Vector2(fx, sz.y + 18.0), fh, fh * 0.44, (960.0 - fx) * 0.00025,
+			Color(0.95, 0.26, 0.05, 0.48 * clampf(fi, 0.2, 1.0)),
+			Color(1.0, 0.78, 0.28, 0.42 * clampf(fi, 0.2, 1.0)))
+	if _rope_merge > 0.05:
+		for side in [-1, 1]:
+			var pts := PackedVector2Array()
+			for j in 17:
+				pts.append(_rope_point(side, _rope_grow * float(j) / 16.0, 0))
+			_draw_chain_flames(c, pts, 3, fi * _rope_merge, 52.0)
+
+
+## Heavy forged chains wrapping diagonally and horizontally RIGHT OVER the hero's front & ghost tail!
+func _draw_hell_front_chains(c: Control) -> void:
+	if _chain_wrap <= 0.02:
+		return
+	for spec in _front_chains:
+		var pts := _sample_chain_pts(spec, _chain_wrap)
+		_draw_chain_links(c, pts, 26.0, float(spec["w"]), _chain_heat, true)
+
+
+## Roaring additive flames licking along the front wrapping chains!
+func _draw_hell_front_fire(c: Control) -> void:
+	if _chain_wrap <= 0.05 or _chain_heat <= 0.04:
+		return
+	for spec in _front_chains:
+		var pts := _sample_chain_pts(spec, _chain_wrap)
+		_draw_chain_flames(c, pts, 4, _chain_heat * _chain_wrap, 46.0)
 
 
 func _choreo_hell(player: Player3D) -> void:
@@ -823,15 +1000,19 @@ func _choreo_hell(player: Player3D) -> void:
 		if player.camera:
 			t3.tween_property(player.camera, "rotation_degrees:x", -16.0, 0.9)
 	var tc := create_tween()
-	tc.tween_property(_curtain, "color", Color(0.05, 0.015, 0.03, 1.0), 0.8)
+	tc.tween_property(_curtain, "color", Color(0.05, 0.015, 0.03, 1.0), 0.75)
 	await tc.finished
-	_build_stage(Color(0.04, 0.02, 0.035), Color(0.17, 0.035, 0.08))
+	_build_stage(Color(0.04, 0.015, 0.028), Color(0.22, 0.045, 0.075))
+	_stage.pivot_offset = Vector2(960, 540)
 	_stage.modulate.a = 0.0
 	_rope_grow = 0.0
 	_rope_merge = 0.0
 	_rope_hook = 0.0
 	_rope_taut = 0.0
 	_rope_vib = 0.0
+	_chain_wrap = 0.0
+	_chain_heat = 0.15
+	_stage_shake = 0.0
 	_beams.clear()
 	var nb := clampi(GameState.black_count * 2, 6, 10)
 	for side in [-1, 1]:
@@ -839,88 +1020,147 @@ func _choreo_hell(player: Player3D) -> void:
 			_beams.append({"side": side, "off": randf_range(-380.0, 380.0) + float(side) * 120.0,
 				"w": randf_range(2.5, 6.0), "a": randf_range(0.55, 0.95),
 				"spd": randf_range(1.5, 3.0), "ph": randf() * TAU})
-	_stage_glow = _stage_img(_stage_tex(GLOW_TEX), Vector2(960, 1180), 1500, Color(0.85, 0.16, 0.34, 0.30), true)
-	_add_stage_fx()		# beams + ropes: drawn BEHIND the soul, they end on its back
-	_add_stage_hero(Vector2(960, 560), 540)
-	_stage_hero.modulate = Color(0.92, 0.88, 0.90)
-	var under := _stage_img(_stage_tex(GLOW_TEX), Vector2(960, 1120), 1400, Color(0.80, 0.12, 0.36, 0.0), true)
+	_front_chains = [
+		{"base_a": Vector2(1460, 1185), "p0": Vector2(0.76, 0.42), "p1": Vector2(0.49, 0.50), "p2": Vector2(0.22, 0.58), "base_b": Vector2(490, 1185), "w": 22.0, "bow_a": 70.0, "bow_b": -60.0, "phase": 0.4},
+		{"base_a": Vector2(460, 1185), "p0": Vector2(0.23, 0.41), "p1": Vector2(0.50, 0.47), "p2": Vector2(0.78, 0.57), "base_b": Vector2(1490, 1185), "w": 22.0, "bow_a": -70.0, "bow_b": 60.0, "phase": 1.7},
+		{"base_a": Vector2(610, 1190), "p0": Vector2(0.18, 0.54), "p1": Vector2(0.50, 0.61), "p2": Vector2(0.81, 0.53), "base_b": Vector2(1320, 1190), "w": 20.0, "bow_a": -40.0, "bow_b": 40.0, "phase": 2.9},
+		{"base_a": Vector2(760, 1195), "p0": Vector2(0.29, 0.72), "p1": Vector2(0.49, 0.77), "p2": Vector2(0.67, 0.71), "base_b": Vector2(1170, 1195), "w": 18.0, "bow_a": -25.0, "bow_b": 25.0, "phase": 4.1},
+	]
+
+	_stage_glow = _stage_img(_stage_tex(GLOW_TEX), Vector2(960, 1120), 1500, Color(0.95, 0.24, 0.14, 0.45), true)
+	# Back chains + back inferno BEHIND hero
+	_add_draw_layer(_draw_hell_back_chains, false)
+	_add_draw_layer(_draw_hell_back_fire, true)
+	_add_stage_hero(Vector2(960, 515), 570)
+	_stage_hero.modulate = Color(0.96, 0.90, 0.90)
+	# Front chains + front licking flames + additive sparks IN FRONT OF hero
+	_add_draw_layer(_draw_hell_front_chains, false)
+	_add_draw_layer(_draw_hell_front_fire, true)
+
+	var ember_tex := _stage_tex(EMBER_TEX)
+	if ember_tex:
+		var sparks := CPUParticles2D.new()
+		sparks.texture = ember_tex
+		sparks.position = Vector2(960, 1080)
+		sparks.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+		sparks.emission_rect_extents = Vector2(760, 25)
+		sparks.amount = 44
+		sparks.lifetime = 2.6
+		sparks.direction = Vector2(0.0, -1.0)
+		sparks.spread = 22.0
+		sparks.gravity = Vector2(0, -110)
+		sparks.initial_velocity_min = 160.0
+		sparks.initial_velocity_max = 360.0
+		sparks.scale_amount_min = 0.25
+		sparks.scale_amount_max = 0.70
+		sparks.color = Color(1.0, 0.62, 0.18, 0.85)
+		var em_mat := CanvasItemMaterial.new()
+		em_mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+		sparks.material = em_mat
+		_stage.add_child(sparks)
+
+	var under := _stage_img(_stage_tex(GLOW_TEX), Vector2(960, 1080), 1400, Color(0.95, 0.22, 0.10, 0.0), true)
 	var dark := ColorRect.new()
 	dark.set_anchors_preset(Control.PRESET_FULL_RECT)
 	dark.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	dark.color = Color(0.0, 0.0, 0.0, 0.0)
 	_stage.add_child(dark)
 	var tin := create_tween()
-	tin.tween_property(_stage, "modulate:a", 1.0, 0.6)
+	tin.tween_property(_stage, "modulate:a", 1.0, 0.55)
 	await tin.finished
 
-	# 1) black beams rise from the dark below and braid together into ropes
+	# 1) black beams ignite and forge into back chains
 	stage_phase = "wisps"
 	Audio.play_sfx("black_wisp", -7.0, 0.82)
-	var tb := create_tween()
-	tb.tween_property(self, "_rope_grow", 0.62, 1.3).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	tb.tween_property(self, "_rope_grow", 1.0, 1.0).set_trans(Tween.TRANS_SINE)
-	tb.parallel().tween_property(self, "_rope_merge", 1.0, 1.0).set_trans(Tween.TRANS_SINE)
+	var tb := create_tween().set_parallel(true)
+	tb.tween_property(self, "_rope_grow", 1.0, 2.0).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tb.tween_property(self, "_rope_merge", 1.0, 1.3).set_delay(0.6).set_trans(Tween.TRANS_SINE)
+	tb.tween_property(self, "_chain_heat", 0.55, 1.8).set_trans(Tween.TRANS_SINE)
 	await tb.finished
 	hell_wisps_merged = true
 
-	# 2) the rope ends hook into the back and the ropes go taut (vibrating)
+	# 2) chains whip over the front, coil tight around body + ghost tail, flame up & jolt screen
 	stage_phase = "rope"
-	Audio.play_sfx("rope_snap_hook", -2.0)
+	Audio.play_sfx("rope_snap_hook", -1.5)
 	var th := create_tween()
 	th.tween_property(self, "_rope_hook", 1.0, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	th.tween_callback(func(): Audio.play_sfx("rope_tension", -3.0))
-	th.tween_property(self, "_rope_taut", 1.0, 0.3)
-	th.parallel().tween_property(self, "_rope_vib", 1.0, 0.3)
-	th.parallel().tween_property(_stage_hero, "position:y", _stage_hero.position.y + 22.0, 0.3).set_trans(Tween.TRANS_QUAD)
+	th.parallel().tween_property(self, "_chain_wrap", 1.0, 0.65).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	th.parallel().tween_property(self, "_chain_heat", 0.95, 0.65)
+	th.tween_callback(func(): Audio.play_sfx("rope_tension", -2.5))
+	th.tween_property(self, "_rope_taut", 1.0, 0.30)
+	th.parallel().tween_property(self, "_rope_vib", 1.5, 0.30)
+	th.parallel().tween_property(self, "_stage_shake", 14.0, 0.16)
+	th.parallel().tween_property(_stage_hero, "position:y", _stage_hero.position.y + 24.0, 0.30).set_trans(Tween.TRANS_QUAD)
+	th.tween_property(self, "_stage_shake", 3.5, 0.45)
 	await th.finished
-	await get_tree().create_timer(0.7).timeout
+	await get_tree().create_timer(0.45).timeout
 
-	# 3) the soul resists: an upward tug and a shake against the ropes
+	# 3) soul struggles upward — glowing hot chains flare up and shake violently!
 	stage_phase = "resist"
-	Audio.play_sfx("rope_creak", -3.0, 1.08)
+	Audio.play_sfx("rope_creak", -2.5, 1.08)
 	var hy := _stage_hero.position.y
 	var hx := _stage_hero.position.x
 	var tr := create_tween()
-	tr.tween_property(_stage_hero, "position:y", hy - 46.0, 0.32).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tr.parallel().tween_property(self, "_rope_vib", 2.2, 0.32)
-	for k in 6:
-		tr.tween_property(_stage_hero, "position:x", hx + (9.0 if k % 2 == 0 else -9.0), 0.05)
-		tr.parallel().tween_property(_stage_hero, "rotation", deg_to_rad(1.6 if k % 2 == 0 else -1.6), 0.05)
+	tr.tween_property(_stage_hero, "position:y", hy - 44.0, 0.30).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tr.parallel().tween_property(self, "_rope_vib", 3.0, 0.30)
+	tr.parallel().tween_property(self, "_chain_heat", 1.45, 0.30)
+	tr.parallel().tween_property(self, "_stage_shake", 22.0, 0.25)
+	for k in 7:
+		tr.tween_property(_stage_hero, "position:x", hx + (11.0 if k % 2 == 0 else -11.0), 0.05)
+		tr.parallel().tween_property(_stage_hero, "rotation", deg_to_rad(2.4 if k % 2 == 0 else -2.4), 0.05)
 	tr.tween_property(_stage_hero, "position:x", hx, 0.05)
 	tr.parallel().tween_property(_stage_hero, "rotation", 0.0, 0.05)
-	tr.tween_property(_stage_hero, "position:y", hy - 30.0, 0.25)
+	tr.tween_property(_stage_hero, "position:y", hy - 22.0, 0.22)
 	await tr.finished
-	await get_tree().create_timer(0.25).timeout
+	await get_tree().create_timer(0.2).timeout
 
-	# 4) dragged down into the dark; red-purple light from below; the screen goes black
+	# 4) violently yanked downward into roaring flames and ash black
 	stage_phase = "pull"
-	Audio.play_sfx("drag_down", -1.5)
+	Audio.play_sfx("drag_down", -1.0)
 	var tp := create_tween().set_parallel(true)
-	tp.tween_property(_stage_hero, "position:y", 1260.0, 1.7).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tp.tween_property(_stage_hero, "modulate", Color(0.66, 0.30, 0.44), 1.2)
-	tp.tween_property(self, "_rope_vib", 1.0, 0.4)
-	tp.tween_property(under, "modulate:a", 0.55, 0.9)
-	tp.tween_property(_stage_glow, "modulate:a", 0.80, 1.0)
-	tp.tween_property(dark, "color:a", 0.92, 1.0).set_delay(1.1)
-	tp.tween_callback(func(): Audio.play_sfx("heavy_impact_dark", -2.0)).set_delay(1.25)
+	tp.tween_property(self, "_stage_shake", 18.0, 0.25)
+	tp.tween_property(self, "_chain_heat", 1.65, 0.5)
+	tp.tween_property(self, "_rope_vib", 2.4, 0.6)
+	tp.tween_property(_stage_hero, "position:y", 1280.0, 1.55).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tp.tween_property(_stage_hero, "modulate", Color(0.95, 0.36, 0.22), 1.0)
+	tp.tween_property(under, "modulate:a", 0.75, 0.8)
+	tp.tween_property(_stage_glow, "modulate:a", 0.90, 0.9)
+	tp.tween_property(dark, "color:a", 0.95, 0.95).set_delay(1.0)
+	tp.tween_callback(func(): Audio.play_sfx("heavy_impact_dark", -1.5)).set_delay(1.15)
 	if player:
-		tp.tween_property(player, "global_position:y", -4.8, 1.7).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		tp.tween_property(player, "global_position:y", -4.8, 1.55).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	await tp.finished
+	_stage_shake = 0.0
+	if _stage and is_instance_valid(_stage):
+		_stage.position = Vector2.ZERO
+		_stage.rotation = 0.0
 	hell_rope_pulled = true
-	await get_tree().create_timer(0.3).timeout
+	await get_tree().create_timer(0.25).timeout
 
 
 func _choreo_void(player: Player3D) -> void:
 	var tw := create_tween().set_parallel(true)
-	tw.tween_property(_curtain, "color", Color(0.015, 0.015, 0.03, 0.85), 1.5)
+	tw.tween_property(_curtain, "color", Color(0.025, 0.025, 0.04, 0.96), 0.75)
 	if player:
-		tw.tween_property(player, "scale", Vector3.ONE * 0.15, 1.5)
+		tw.tween_property(player, "scale", Vector3.ONE * 0.25, 0.75)
 	await tw.finished
+	stage_phase = "void"
+	_build_stage(Color(0.055, 0.058, 0.078), Color(0.024, 0.024, 0.036))
+	_stage.modulate.a = 0.0
+	_stage_glow = _stage_img(_stage_tex(GLOW_TEX), Vector2(960, 560), 900, Color(0.76, 0.80, 0.90, 0.18), true)
+	_stage_hero = _stage_img(_stage_tex(HERO_SAD_ART), Vector2(960, 560), 530, Color(0.84, 0.86, 0.92, 0.95))
+	var tin := create_tween()
+	tin.tween_property(_stage, "modulate:a", 1.0, 0.8).set_trans(Tween.TRANS_SINE)
+	await tin.finished
+	var br := _stage_hero.create_tween().set_loops()
+	br.tween_property(_stage_hero, "position:y", _stage_hero.position.y - 8.0, 1.8).set_trans(Tween.TRANS_SINE)
+	br.tween_property(_stage_hero, "position:y", _stage_hero.position.y, 1.8).set_trans(Tween.TRANS_SINE)
+	await get_tree().create_timer(0.6).timeout
 
 
 func _reveal_ending_art(ending_kind: StringName) -> void:
-	if ending_kind == &"heaven" and _stage and is_instance_valid(_stage):
-		# v3.6.2: the staged heaven IS the ending art; the slow push-in keeps going
+	if (ending_kind == &"heaven" or ending_kind == &"void") and _stage and is_instance_valid(_stage):
+		# v3.6.3: keep staged canon scene live behind the headline & quote card
 		_curtain.color = Color(0.02, 0.02, 0.04, 1.0)
 		await get_tree().create_timer(0.4).timeout
 		return
@@ -1055,15 +1295,18 @@ func _draw_sheen() -> void:
 		return
 	var sz := _sheen.size
 	var x := sz.x * _sheen_x
-	var bands := [[0.0, 160.0, 0.060], [210.0, 46.0, 0.038], [-120.0, 30.0, 0.024]]
+	# soft-edged glass streaks: alpha peaks mid-band and fades to 0 at both edges
+	var bands := [[0.0, 220.0, 0.085], [250.0, 70.0, 0.050], [-150.0, 50.0, 0.032]]
 	for b in bands:
 		var bx: float = x + float(b[0])
 		var bw: float = b[1]
 		var ba: float = b[2]
 		var poly := PackedVector2Array([
-			Vector2(bx + 380.0, 0.0), Vector2(bx + 380.0 + bw, 0.0),
-			Vector2(bx + bw - 380.0, sz.y), Vector2(bx - 380.0, sz.y)])
-		_sheen.draw_colored_polygon(poly, Color(0.80, 0.86, 1.0, ba))
+			Vector2(bx + 380.0, 0.0), Vector2(bx + 380.0 + bw * 0.5, 0.0), Vector2(bx + 380.0 + bw, 0.0),
+			Vector2(bx + bw - 380.0, sz.y), Vector2(bx + bw * 0.5 - 380.0, sz.y), Vector2(bx - 380.0, sz.y)])
+		var c0 := Color(0.80, 0.86, 1.0, 0.0)
+		var c1 := Color(0.80, 0.86, 1.0, ba)
+		_sheen.draw_polygon(poly, PackedColorArray([c0, c1, c0, c0, c1, c0]))
 
 
 func _fade_out_epilogue() -> void:

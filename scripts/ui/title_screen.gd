@@ -1,19 +1,48 @@
 extends Control
-## Living 3D + Hand-Drawn Title Screen for Esinti:
-##   - Background: Live animated 3D Celestial Sanctuary Vista (Starry Sky shader,
-##     Gothic vaulted arches, warm charcoal-plum dusk fog, golden light shaft,
-##     and 4-frame animated Yellow/Blue Spirit Wisps via MatLib3D.animate_spirit_orbs)
-##   - Centerpiece: One-Winged Hero floating over reflection + ink_mote breeze particles
-##   - Menu: Parchment brush bar (parchment_brush.png) with VT323 #4A3F3B buttons + scale pulse
-##   - Responsive anchor layout balanced on both 1280x720 and 1920x1080 viewports
+## Resimsel 2D Ana Menü — Esinti v3.6.3:
+##   - %100 ekibin gerçek çizimleri (hero_spirit_cut.png, ending_heaven_cut.png,
+##     mini_spirit_gold/blue.png, wind_brush.png, feather_gold.png) + ressamvari 2D arka plan.
+##   - Eski kutu 3D koridor, sahte ters yansıma ve beyaz parşömen fırça barı kaldırıldı.
+##   - Asimetrik düzen: sol editorial başlık & çerçevesiz dikey menü, sağ-merkez kanon Ruh + Esinti.
 
 const UI := preload("res://scripts/ui/ui_theme.gd")
 const CreditsScript := preload("res://scripts/ui/credits.gd")
 
 const MAIN_SCENE := "res://scenes/world3d/main_3d.tscn"
-const HERO_CUT_PATH := "res://assets/art/hero_one_wing_cut.png"
-const MOTE_PATH := "res://assets/fx/ink_mote.png"
+const HERO_SPIRIT_PATH := "res://assets/art/hero_spirit_cut.png"
+const HEAVEN_SIL_PATH := "res://assets/art/ending_heaven_cut.png"
+const WIND_BRUSH_PATH := "res://assets/fx/wind_brush.png"
+const FEATHER_GOLD_PATH := "res://assets/ui/feather_gold.png"
+const SPIRIT_GOLD_PATH := "res://assets/fx/mini_spirit_gold.png"
+const SPIRIT_BLUE_PATH := "res://assets/fx/mini_spirit_blue.png"
 const GLOW_TEX := preload("res://assets/fx/glow_soft.png")
+
+const WIND_SHADER := """
+shader_type canvas_item;
+uniform float time = 0.0;
+uniform float speed = 0.055;
+uniform float amp = 0.035;
+uniform vec4 tint : source_color = vec4(1.0, 0.92, 0.72, 0.24);
+void fragment() {
+	float sway = sin(UV.x * 7.5 - time * 1.4) * amp;
+	vec2 uv = vec2(fract(UV.x * 1.35 - time * speed), clamp(UV.y + sway, 0.02, 0.98));
+	float mask = smoothstep(0.08, 0.85, texture(TEXTURE, uv).r);
+	float edge_x = smoothstep(0.0, 0.22, UV.x) * (1.0 - smoothstep(0.75, 1.0, UV.x));
+	float edge_y = sin(clamp(UV.y, 0.0, 1.0) * 3.14159);
+	COLOR = vec4(tint.rgb, mask * edge_x * edge_y * tint.a);
+}
+"""
+
+## Keeps only the bright glowing silhouette body of ending_heaven_cut, removing its outer gray halo.
+const SILHOUETTE_GLOW_SHADER := """
+shader_type canvas_item;
+void fragment() {
+	vec4 c = texture(TEXTURE, UV) * COLOR;
+	float lum = max(c.r, max(c.g, c.b));
+	float body = smoothstep(0.45, 0.80, lum);
+	COLOR = vec4(c.rgb, c.a * body);
+}
+"""
 
 var start_button: Button
 var settings_button: Button
@@ -21,286 +50,317 @@ var credits_button: Button
 var quit_button: Button
 
 var _starting := false
-var _fade: ColorRect
-var _title_lbl: Label
-var _flourish: TextureRect
-var _sub_lbl: Label
-var _hero_art: TextureRect
-var _hero_reflect: TextureRect
-var _halo: TextureRect
-var _menu_bar: PanelContainer
-var _menu_hbox: HBoxContainer
-var _hint_lbl: Label
-var _breeze: CPUParticles2D
-var _vista_cam: Camera3D
-var _vista_spirits: Array = []
-var _hero_base_y := 248.0
-var _hero_height := 470.0
-var _t := 0.0
 var _credits_open := false
+var _t := 0.0
+var _mouse_nx := 0.0
+var _mouse_ny := 0.0
+
+var _fade: ColorRect
+var _bg_layer: Control
+var _arch_layer: Control
+var _rays_layer: Control
+var _dust_layer: Control
+var _vig_layer: Control
+
+var _wind_back: TextureRect
+var _wind_back_mat: ShaderMaterial
+var _wind_front: TextureRect
+var _wind_front_mat: ShaderMaterial
+var _tail_mist: TextureRect
+var _wing_echo: TextureRect
+var _hero_art: TextureRect
+var _esinti_orb: TextureRect
+var _esinti_atlas: AtlasTexture
+var _esinti_glow: TextureRect
+var _blue_wisps: Array = []
+
+var _title_lbl: Label
+var _title_rule: Control
+var _sub_lbl: Label
+var _menu_box: Control
 var _menu_btns: Array[Button] = []
+var _btn_tweens: Dictionary = {}
+var _feather_cursor: TextureRect
+var _feather_glow: TextureRect
+var _feather_tween: Tween
+var _hint_lbl: Label
+var _ver_lbl: Label
+
+var _stars: Array = []
+var _rays: Array = []
+var _dust: Array = []
+var _hero_center := Vector2(1280.0, 500.0)
+var _hero_size := Vector2(280.0, 580.0)
+var _wing_center := Vector2(1280.0, 480.0)
+var _wing_size := Vector2(640.0, 500.0)
+var _menu_left := 160.0
+var _menu_top := 420.0
+var _btn_step := 58.0
+var _focused_idx := 0
 
 
 func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	set_anchors_preset(Control.PRESET_FULL_RECT)
-	_build_live_3d_backdrop()
+	_init_seeds()
+	_build_backdrop()
 	_build_centerpiece()
 	_build_menu()
 	_layout_responsive()
+
 	var vp := get_viewport()
 	if vp and not vp.size_changed.is_connected(_layout_responsive):
 		vp.size_changed.connect(_layout_responsive)
 
 	_fade = ColorRect.new()
-	_fade.color = Color(0.055, 0.038, 0.042, 1.0)
+	_fade.color = Color(0.035, 0.030, 0.048, 1.0)
 	_fade.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_fade)
-	create_tween().tween_property(_fade, "color:a", 0.0, 0.30).set_trans(Tween.TRANS_SINE)
+	create_tween().tween_property(_fade, "color:a", 0.0, 0.35).set_trans(Tween.TRANS_SINE)
 
 	_play_entrance_stagger()
 	start_button.grab_focus.call_deferred()
 	Audio.set_music_muffled(false, 0.2)
+	Audio.set_music_duck(false, 0.2)
+	Audio.set_tension(0.0, 0.2)
 	Audio.play_music("title", 1.2)
 	Audio.play_ambience("wind_loop", 1.5)
 
 
-func _build_live_3d_backdrop() -> void:
-	var svc := SubViewportContainer.new()
-	svc.set_anchors_preset(Control.PRESET_FULL_RECT)
-	svc.stretch = true
-	svc.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(svc)
-
-	var vp := SubViewport.new()
-	vp.own_world_3d = true
-	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	vp.msaa_3d = Viewport.MSAA_2X
-	vp.size = Vector2i(1280, 720)
-	svc.add_child(vp)
-
-	var scene3d := Node3D.new()
-	vp.add_child(scene3d)
-
-	var we := WorldEnvironment.new()
-	var env := Environment.new()
-	var sky_mat := ShaderMaterial.new()
-	sky_mat.shader = load("res://shaders/starry_sky.gdshader") as Shader
-	var sky := Sky.new()
-	sky.sky_material = sky_mat
-	env.background_mode = Environment.BG_SKY
-	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.28, 0.28, 0.42)
-	env.ambient_light_energy = 0.72
-	env.fog_enabled = true
-	env.fog_light_color = Color(0.08, 0.07, 0.11)
-	env.fog_density = 0.022
-	env.glow_enabled = true
-	env.glow_intensity = 0.16
-	env.glow_bloom = 0.04
-	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	we.environment = env
-	scene3d.add_child(we)
-
-	var floor_m := MeshInstance3D.new()
-	var fm := BoxMesh.new()
-	fm.size = Vector3(11.4, 0.3, 52.0)
-	floor_m.mesh = fm
-	floor_m.position = Vector3(0, -0.15, -22.0)
-	floor_m.material_override = MatLib3D.corridor_floor_mat()
-	scene3d.add_child(floor_m)
-
-	var carpet := MeshInstance3D.new()
-	var cm := BoxMesh.new()
-	cm.size = Vector3(2.8, 0.02, 50.0)
-	carpet.mesh = cm
-	carpet.position = Vector3(0, 0.012, -22.0)
-	carpet.material_override = MatLib3D.corridor_carpet_mat()
-	scene3d.add_child(carpet)
-
-	var stone := MatLib3D.stone_arch_mat()
-	var iron := MatLib3D.dark_iron_mat()
+func _init_seeds() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20261202
+	for i in 48:
+		_stars.append({
+			"x": rng.randf(),
+			"y": rng.randf_range(0.03, 0.56),
+			"r": rng.randf_range(0.9, 2.0),
+			"a": rng.randf_range(0.18, 0.65),
+			"spd": rng.randf_range(0.8, 2.2),
+			"ph": rng.randf() * TAU,
+			"warm": (i % 3 == 0),
+		})
 	for i in 6:
-		var zp := -3.5 - float(i) * 7.2
-		for sx in [-4.8, 4.8]:
-			var col := MatLib3D.make_ink_box(Vector3(0.68, 5.2, 0.68), stone, 0.0)
-			col.position = Vector3(sx, 2.6, zp)
-			scene3d.add_child(col)
-			var lan := MeshInstance3D.new()
-			var lm := BoxMesh.new()
-			lm.size = Vector3(0.22, 0.30, 0.22)
-			lan.mesh = lm
-			lan.position = Vector3(sx * 0.88, 2.35, zp)
-			var lc := Color(1.0, 0.86, 0.46) if (i % 2 == 0) else Color(0.50, 0.82, 1.0)
-			lan.material_override = MatLib3D.stylized_mat("t_lan_%d_%s" % [i, sx], "", lc, Vector3.ONE, 0.2, 0.0, lc, 1.5)
-			scene3d.add_child(lan)
-		var l_rib := MatLib3D.make_ink_box(Vector3(5.2, 0.42, 0.64), stone, 0.0)
-		l_rib.position = Vector3(-2.4, 5.75, zp)
-		l_rib.rotation_degrees.z = 16.0
-		scene3d.add_child(l_rib)
-		var r_rib := MatLib3D.make_ink_box(Vector3(5.2, 0.42, 0.64), stone, 0.0)
-		r_rib.position = Vector3(2.4, 5.75, zp)
-		r_rib.rotation_degrees.z = -16.0
-		scene3d.add_child(r_rib)
-		var key := MatLib3D.make_ink_box(Vector3(0.75, 0.65, 0.72), iron, 0.0)
-		key.position = Vector3(0, 6.42, zp)
-		scene3d.add_child(key)
+		_rays.append({
+			"ang": lerpf(-0.46, 0.44, float(i) / 5.0) + rng.randf_range(-0.04, 0.04),
+			"w": rng.randf_range(0.04, 0.095),
+			"a": rng.randf_range(0.025, 0.058),
+			"spd": rng.randf_range(0.35, 0.65),
+			"ph": rng.randf() * TAU,
+		})
+	for i in 26:
+		_dust.append({
+			"x": rng.randf(),
+			"y": rng.randf(),
+			"r": rng.randf_range(1.6, 4.2),
+			"vx": rng.randf_range(0.008, 0.022),
+			"vy": rng.randf_range(-0.012, -0.002),
+			"a": rng.randf_range(0.16, 0.52),
+			"ph": rng.randf() * TAU,
+			"gold": (i % 5 != 0),
+		})
 
-	var ray := MeshInstance3D.new()
-	var rm := CylinderMesh.new()
-	rm.top_radius = 1.0
-	rm.bottom_radius = 2.8
-	rm.height = 6.5
-	ray.mesh = rm
-	ray.position = Vector3(0, 3.2, -16.0)
-	ray.material_override = MatLib3D.make_light_shaft_mat(Color(1.0, 0.88, 0.56), 0.11)
-	scene3d.add_child(ray)
 
-	var ol := OmniLight3D.new()
-	ol.position = Vector3(0, 4.2, -15.5)
-	ol.light_color = Color(0.78, 0.84, 1.0)
-	ol.light_energy = 2.2
-	ol.omni_range = 28.0
-	scene3d.add_child(ol)
+func _build_backdrop() -> void:
+	_bg_layer = _make_draw_layer(_draw_bg, false)
+	var add_bg := CanvasItemMaterial.new()
+	add_bg.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	var dusk_glow := TextureRect.new()
+	dusk_glow.name = "DuskGlow"
+	dusk_glow.texture = GLOW_TEX
+	dusk_glow.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	dusk_glow.stretch_mode = TextureRect.STRETCH_SCALE
+	dusk_glow.anchor_left = 0.30
+	dusk_glow.anchor_right = 1.05
+	dusk_glow.anchor_top = 0.05
+	dusk_glow.anchor_bottom = 0.98
+	dusk_glow.modulate = Color(0.75, 0.52, 0.34, 0.22)
+	dusk_glow.material = add_bg
+	dusk_glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(dusk_glow)
 
-	for i in 8:
-		var sp := MatLib3D.make_spirit_orb(i % 2 == 0, 0.16)
-		var base := Vector3(-2.8 if i % 2 == 0 else 2.8, 1.3 + (i % 3) * 0.45, -5.5 - float(i) * 3.8)
-		sp.position = base
-		scene3d.add_child(sp)
-		_vista_spirits.append({"node": sp, "base": base, "ph": float(i) * 0.9})
+	_arch_layer = _make_draw_layer(_draw_arches, false)
+	_rays_layer = _make_draw_layer(_draw_rays, true)
 
-	_vista_cam = Camera3D.new()
-	_vista_cam.fov = 56.0
-	scene3d.add_child(_vista_cam)
-	_vista_cam.look_at_from_position(Vector3(0.0, 2.35, 1.5), Vector3(0.0, 2.05, -18.0), Vector3.UP)
-
-	var vig := ColorRect.new()
-	vig.color = Color(0.045, 0.032, 0.048, 0.40)
-	vig.set_anchors_preset(Control.PRESET_FULL_RECT)
-	vig.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(vig)
-
-	var add_m := CanvasItemMaterial.new()
-	add_m.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
-	_halo = TextureRect.new()
-	_halo.texture = GLOW_TEX
-	_halo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_halo.stretch_mode = TextureRect.STRETCH_SCALE
-	_halo.anchor_left = 0.5
-	_halo.anchor_right = 0.5
-	_halo.anchor_top = 0.5
-	_halo.anchor_bottom = 0.5
-	_halo.modulate = Color(0.62, 0.76, 1.0, 0.22)
-	_halo.material = add_m
-	_halo.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_halo)
-
-	_breeze = _make_breeze()
-	add_child(_breeze)
+	var wind_tex := UI.tex(WIND_BRUSH_PATH)
+	if wind_tex:
+		var sh := Shader.new()
+		sh.code = WIND_SHADER
+		_wind_back_mat = ShaderMaterial.new()
+		_wind_back_mat.shader = sh
+		_wind_back_mat.set_shader_parameter("speed", 0.042)
+		_wind_back_mat.set_shader_parameter("amp", 0.032)
+		_wind_back_mat.set_shader_parameter("tint", Color(0.80, 0.88, 1.0, 0.28))
+		_wind_back = TextureRect.new()
+		_wind_back.texture = wind_tex
+		_wind_back.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_wind_back.stretch_mode = TextureRect.STRETCH_SCALE
+		_wind_back.material = _wind_back_mat
+		_wind_back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_wind_back)
 
 
 func _build_centerpiece() -> void:
-	_title_lbl = Label.new()
-	_title_lbl.text = "E S İ N T İ"
-	_title_lbl.anchor_left = 0.5
-	_title_lbl.anchor_right = 0.5
-	_title_lbl.offset_left = -460.0
-	_title_lbl.offset_right = 460.0
-	_title_lbl.offset_top = 42.0
-	_title_lbl.offset_bottom = 156.0
-	_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_title_lbl.add_theme_font_override("font", UI.serif_bold())
-	_title_lbl.add_theme_font_size_override("font_size", 96)
-	_title_lbl.add_theme_constant_override("outline_size", 8)
-	_title_lbl.add_theme_color_override("font_outline_color", Color(0.04, 0.025, 0.035, 0.90))
-	_title_lbl.add_theme_color_override("font_color", Color(0.98, 0.95, 0.89))
-	add_child(_title_lbl)
+	var add_mat := CanvasItemMaterial.new()
+	add_mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
 
-	_flourish = UI.make_flourish(360.0)
-	_flourish.anchor_left = 0.5
-	_flourish.anchor_right = 0.5
-	_flourish.offset_left = -180.0
-	_flourish.offset_right = 180.0
-	_flourish.offset_top = 152.0
-	_flourish.offset_bottom = 176.0
-	add_child(_flourish)
+	_tail_mist = TextureRect.new()
+	_tail_mist.texture = GLOW_TEX
+	_tail_mist.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_tail_mist.stretch_mode = TextureRect.STRETCH_SCALE
+	_tail_mist.modulate = Color(0.56, 0.70, 0.92, 0.24)
+	_tail_mist.material = add_mat
+	_tail_mist.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_tail_mist)
 
-	_sub_lbl = Label.new()
-	_sub_lbl.text = "Kanatlarını seçimlerin örer."
-	_sub_lbl.anchor_left = 0.5
-	_sub_lbl.anchor_right = 0.5
-	_sub_lbl.offset_left = -360.0
-	_sub_lbl.offset_right = 360.0
-	_sub_lbl.offset_top = 182.0
-	_sub_lbl.offset_bottom = 228.0
-	_sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_sub_lbl.add_theme_font_override("font", UI.serif_italic())
-	_sub_lbl.add_theme_font_size_override("font_size", 27)
-	_sub_lbl.add_theme_constant_override("outline_size", 6)
-	_sub_lbl.add_theme_color_override("font_outline_color", Color(0.04, 0.025, 0.035, 0.90))
-	_sub_lbl.add_theme_color_override("font_color", Color(0.91, 0.88, 0.82, 0.94))
-	add_child(_sub_lbl)
+	var sil_tex := UI.tex(HEAVEN_SIL_PATH)
+	if sil_tex:
+		_wing_echo = TextureRect.new()
+		_wing_echo.texture = sil_tex
+		_wing_echo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_wing_echo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		_wing_echo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var sh := Shader.new()
+		sh.code = SILHOUETTE_GLOW_SHADER
+		var sm := ShaderMaterial.new()
+		sm.shader = sh
+		_wing_echo.material = sm
+		_wing_echo.modulate = Color(0.72, 0.88, 0.96, 0.18)
+		add_child(_wing_echo)
 
-	if ResourceLoader.exists(HERO_CUT_PATH):
-		var hero_tex := load(HERO_CUT_PATH) as Texture2D
-
-		_hero_reflect = TextureRect.new()
-		_hero_reflect.texture = hero_tex
-		_hero_reflect.flip_v = true
-		_hero_reflect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		_hero_reflect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		_hero_reflect.anchor_left = 0.5
-		_hero_reflect.anchor_right = 0.5
-		_hero_reflect.offset_left = -245.0
-		_hero_reflect.offset_right = 205.0
-		_hero_reflect.offset_top = _hero_base_y + 440.0
-		_hero_reflect.offset_bottom = _hero_base_y + 720.0
-		_hero_reflect.modulate = Color(0.72, 0.80, 0.98, 0.16)
-		_hero_reflect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		add_child(_hero_reflect)
-
+	var hero_tex := UI.tex(HERO_SPIRIT_PATH)
+	if hero_tex:
 		_hero_art = TextureRect.new()
 		_hero_art.texture = hero_tex
 		_hero_art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		_hero_art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		_hero_art.anchor_left = 0.5
-		_hero_art.anchor_right = 0.5
-		_hero_art.offset_left = -250.0
-		_hero_art.offset_right = 210.0
-		_hero_art.offset_top = _hero_base_y
-		_hero_art.offset_bottom = _hero_base_y + _hero_height
 		_hero_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(_hero_art)
 
+	var wind_tex := UI.tex(WIND_BRUSH_PATH)
+	if wind_tex:
+		var sh2 := Shader.new()
+		sh2.code = WIND_SHADER
+		_wind_front_mat = ShaderMaterial.new()
+		_wind_front_mat.shader = sh2
+		_wind_front_mat.set_shader_parameter("speed", 0.068)
+		_wind_front_mat.set_shader_parameter("amp", 0.045)
+		_wind_front_mat.set_shader_parameter("tint", Color(1.0, 0.90, 0.62, 0.34))
+		_wind_front = TextureRect.new()
+		_wind_front.texture = wind_tex
+		_wind_front.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_wind_front.stretch_mode = TextureRect.STRETCH_SCALE
+		_wind_front.material = _wind_front_mat
+		_wind_front.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_wind_front)
+
+	var g_tex := UI.tex(SPIRIT_GOLD_PATH)
+	if g_tex:
+		_esinti_glow = TextureRect.new()
+		_esinti_glow.texture = GLOW_TEX
+		_esinti_glow.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_esinti_glow.stretch_mode = TextureRect.STRETCH_SCALE
+		_esinti_glow.material = add_mat
+		_esinti_glow.modulate = Color(1.0, 0.82, 0.40, 0.34)
+		_esinti_glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_esinti_glow)
+
+		var fw := float(g_tex.get_width()) / 4.0
+		_esinti_atlas = AtlasTexture.new()
+		_esinti_atlas.atlas = g_tex
+		_esinti_atlas.region = Rect2(0, 0, fw, float(g_tex.get_height()))
+		_esinti_orb = TextureRect.new()
+		_esinti_orb.texture = _esinti_atlas
+		_esinti_orb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_esinti_orb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		_esinti_orb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_esinti_orb)
+
+	var b_tex := UI.tex(SPIRIT_BLUE_PATH)
+	if b_tex:
+		var bw := float(b_tex.get_width()) / 4.0
+		var bh := float(b_tex.get_height())
+		for spec in [
+			{"rx": 0.50, "ry": 0.34, "h": 34.0, "a": 0.42, "ph": 0.4},
+			{"rx": 0.84, "ry": 0.62, "h": 28.0, "a": 0.36, "ph": 2.3},
+		]:
+			var at := AtlasTexture.new()
+			at.atlas = b_tex
+			at.region = Rect2(0, 0, bw, bh)
+			var tr := TextureRect.new()
+			tr.texture = at
+			tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			tr.modulate = Color(0.86, 0.94, 1.0, float(spec["a"]))
+			tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			add_child(tr)
+			_blue_wisps.append({"node": tr, "atlas": at, "fw": bw, "fh": bh, "spec": spec})
+
+	_dust_layer = _make_draw_layer(_draw_dust, true)
+	_vig_layer = _make_draw_layer(_draw_vignette, false)
+
 
 func _build_menu() -> void:
-	_menu_bar = PanelContainer.new()
-	_menu_bar.anchor_left = 0.5
-	_menu_bar.anchor_right = 0.5
-	_menu_bar.anchor_top = 1.0
-	_menu_bar.anchor_bottom = 1.0
-	_menu_bar.offset_left = -450.0
-	_menu_bar.offset_right = 450.0
-	_menu_bar.offset_top = -222.0
-	_menu_bar.offset_bottom = -126.0
-	_menu_bar.add_theme_stylebox_override("panel", UI.make_parchment_brush(52, 12))
-	add_child(_menu_bar)
+	_title_lbl = Label.new()
+	_title_lbl.text = "E S İ N T İ"
+	_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_title_lbl.add_theme_font_override("font", UI.serif_bold())
+	_title_lbl.add_theme_font_size_override("font_size", 82)
+	_title_lbl.add_theme_color_override("font_color", Color(0.98, 0.95, 0.89))
+	_title_lbl.add_theme_color_override("font_shadow_color", Color(0.03, 0.02, 0.04, 0.85))
+	_title_lbl.add_theme_constant_override("shadow_offset_y", 4)
+	_title_lbl.add_theme_constant_override("shadow_offset_x", 2)
+	add_child(_title_lbl)
 
-	_menu_hbox = HBoxContainer.new()
-	_menu_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	_menu_hbox.add_theme_constant_override("separation", 30)
-	_menu_bar.add_child(_menu_hbox)
+	_title_rule = Control.new()
+	_title_rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_title_rule.draw.connect(_draw_title_rule)
+	add_child(_title_rule)
 
-	start_button = _make_menu_button("BAŞLA")
-	settings_button = _make_menu_button("AYARLAR")
-	credits_button = _make_menu_button("EKİP")
-	quit_button = _make_menu_button("ÇIKIŞ")
+	_sub_lbl = Label.new()
+	_sub_lbl.text = "Kanatlarını seçimlerin örer."
+	_sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_sub_lbl.add_theme_font_override("font", UI.serif_italic())
+	_sub_lbl.add_theme_font_size_override("font_size", 24)
+	_sub_lbl.add_theme_color_override("font_color", Color(0.89, 0.85, 0.78, 0.82))
+	_sub_lbl.add_theme_color_override("font_shadow_color", Color(0.03, 0.02, 0.04, 0.75))
+	_sub_lbl.add_theme_constant_override("shadow_offset_y", 2)
+	add_child(_sub_lbl)
+
+	_menu_box = Control.new()
+	_menu_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_menu_box)
+
+	var add_m := CanvasItemMaterial.new()
+	add_m.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	_feather_glow = TextureRect.new()
+	_feather_glow.texture = GLOW_TEX
+	_feather_glow.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_feather_glow.stretch_mode = TextureRect.STRETCH_SCALE
+	_feather_glow.size = Vector2(56, 56)
+	_feather_glow.material = add_m
+	_feather_glow.modulate = Color(1.0, 0.84, 0.44, 0.30)
+	_feather_glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_menu_box.add_child(_feather_glow)
+
+	_feather_cursor = TextureRect.new()
+	_feather_cursor.texture = UI.tex(FEATHER_GOLD_PATH)
+	_feather_cursor.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_feather_cursor.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_feather_cursor.size = Vector2(26, 26)
+	_feather_cursor.pivot_offset = Vector2(13, 13)
+	_feather_cursor.rotation_degrees = -22.0
+	_feather_cursor.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_menu_box.add_child(_feather_cursor)
+
+	start_button = _make_menu_button("BAŞLA", 0)
+	settings_button = _make_menu_button("AYARLAR", 1)
+	credits_button = _make_menu_button("EKİP", 2)
+	quit_button = _make_menu_button("ÇIKIŞ", 3)
 	_menu_btns = [start_button, settings_button, credits_button, quit_button]
 	for b in _menu_btns:
-		_menu_hbox.add_child(b)
+		_menu_box.add_child(b)
 
 	start_button.pressed.connect(start_game)
 	settings_button.pressed.connect(func():
@@ -311,167 +371,299 @@ func _build_menu() -> void:
 	quit_button.pressed.connect(func(): get_tree().quit())
 
 	_hint_lbl = Label.new()
-	_hint_lbl.text = "WASD: Yürü   ·   E: Etkileşim   ·   F / Sol Tık: Esinti'yi Çağır   ·   TAB / Sağ Tık: Ruh Görüşü"
-	_hint_lbl.anchor_left = 0.5
-	_hint_lbl.anchor_right = 0.5
-	_hint_lbl.anchor_top = 1.0
-	_hint_lbl.anchor_bottom = 1.0
-	_hint_lbl.offset_left = -520.0
-	_hint_lbl.offset_right = 520.0
-	_hint_lbl.offset_top = -82.0
-	_hint_lbl.offset_bottom = -42.0
-	_hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_hint_lbl.add_theme_font_override("font", UI.vt323())
-	_hint_lbl.add_theme_font_size_override("font_size", 24)
-	_hint_lbl.add_theme_color_override("font_color", Color(0.92, 0.89, 0.82, 0.86))
-	_hint_lbl.add_theme_constant_override("outline_size", 4)
-	_hint_lbl.add_theme_color_override("font_outline_color", Color(0.04, 0.025, 0.035, 0.85))
+	_hint_lbl.text = "WASD / Oklar: Seç   ·   E / Space / Enter: Onayla   ·   ESC: Duraklat"
+	_hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_hint_lbl.add_theme_font_override("font", UI.serif())
+	_hint_lbl.add_theme_font_size_override("font_size", 18)
+	_hint_lbl.add_theme_color_override("font_color", Color(0.84, 0.80, 0.74, 0.48))
 	add_child(_hint_lbl)
 
+	_ver_lbl = Label.new()
+	var ver_str := "3.6.3"
+	_ver_lbl.text = "v" + ver_str
+	_ver_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_ver_lbl.add_theme_font_override("font", UI.serif_italic())
+	_ver_lbl.add_theme_font_size_override("font_size", 18)
+	_ver_lbl.add_theme_color_override("font_color", Color(0.84, 0.80, 0.74, 0.36))
+	add_child(_ver_lbl)
 
-func _make_menu_button(label_text: String) -> Button:
+
+func _make_menu_button(label_text: String, idx: int) -> Button:
 	var b := Button.new()
-	b.text = "   %s" % label_text
-	b.set_meta("raw_label", label_text)
-	b.custom_minimum_size = Vector2(155, 52)
-	b.add_theme_font_override("font", UI.vt323())
-	b.add_theme_font_size_override("font_size", 34)
+	b.text = label_text
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.custom_minimum_size = Vector2(280, 48)
+	b.add_theme_font_override("font", UI.serif_bold())
+	b.add_theme_font_size_override("font_size", 32)
 	var empty := StyleBoxEmpty.new()
 	b.add_theme_stylebox_override("normal", empty)
 	b.add_theme_stylebox_override("hover", empty)
 	b.add_theme_stylebox_override("focus", empty)
 	b.add_theme_stylebox_override("pressed", empty)
-	b.add_theme_color_override("font_color", UI.INK_TEXT)
-	b.add_theme_color_override("font_hover_color", UI.INK_DEEP_LINE)
-	b.add_theme_color_override("font_focus_color", UI.INK_DEEP_LINE)
-	b.add_theme_color_override("font_pressed_color", UI.INK_DEEP_LINE)
-	b.resized.connect(func():
-		b.pivot_offset = b.size * 0.5)
+	var unfocused_col := Color(0.85, 0.81, 0.75, 0.68)
+	var focused_col := Color(1.0, 0.94, 0.76, 1.0)
+	b.add_theme_color_override("font_color", unfocused_col)
+	b.add_theme_color_override("font_hover_color", focused_col)
+	b.add_theme_color_override("font_focus_color", focused_col)
+	b.add_theme_color_override("font_pressed_color", Color(1.0, 0.86, 0.52, 1.0))
 	b.focus_entered.connect(func():
-		b.text = "✦ %s" % label_text
-		b.pivot_offset = b.size * 0.5
-		var tw := b.create_tween()
-		tw.tween_property(b, "scale", Vector2(1.06, 1.06), 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		_focused_idx = idx
+		_animate_btn_shift(b, 42.0)
+		_move_feather_to(idx)
 		Audio.play_sfx("ui_select", -12.0))
 	b.focus_exited.connect(func():
-		b.text = "   %s" % label_text
-		b.pivot_offset = b.size * 0.5
-		var tw := b.create_tween()
-		tw.tween_property(b, "scale", Vector2.ONE, 0.14).set_trans(Tween.TRANS_SINE))
+		_animate_btn_shift(b, 26.0))
 	b.mouse_entered.connect(func():
 		b.grab_focus())
 	return b
 
 
-func _make_breeze() -> CPUParticles2D:
-	var p := CPUParticles2D.new()
-	p.texture = UI.tex(MOTE_PATH)
-	p.amount = 48
-	p.lifetime = 8.5
-	p.preprocess = 6.0
-	p.position = Vector2(640, 360)
-	p.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
-	p.emission_rect_extents = Vector2(660, 380)
-	p.direction = Vector2(0.8, -0.35)
-	p.spread = 28.0
-	p.gravity = Vector2.ZERO
-	p.initial_velocity_min = 24.0
-	p.initial_velocity_max = 65.0
-	p.scale_amount_min = 0.24
-	p.scale_amount_max = 0.58
-	p.color = Color(0.98, 0.88, 0.66, 0.62)
-	return p
+func _animate_btn_shift(b: Button, target_x: float) -> void:
+	if _btn_tweens.has(b) and is_instance_valid(_btn_tweens[b]):
+		(_btn_tweens[b] as Tween).kill()
+	var tw := create_tween()
+	tw.tween_property(b, "position:x", target_x, 0.16).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_btn_tweens[b] = tw
+
+
+func _move_feather_to(idx: int) -> void:
+	if _feather_cursor == null or _feather_glow == null:
+		return
+	var target_y := float(idx) * _btn_step + (_btn_step - 26.0) * 0.25
+	if _feather_tween:
+		_feather_tween.kill()
+	_feather_tween = create_tween().set_parallel(true)
+	_feather_tween.tween_property(_feather_cursor, "position:y", target_y, 0.18).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_feather_tween.tween_property(_feather_glow, "position:y", target_y - 15.0, 0.18).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+
+
+func _make_draw_layer(cb: Callable, additive: bool) -> Control:
+	var c := Control.new()
+	c.set_anchors_preset(Control.PRESET_FULL_RECT)
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if additive:
+		var m := CanvasItemMaterial.new()
+		m.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+		c.material = m
+	c.draw.connect(cb.bind(c))
+	add_child(c)
+	return c
+
+
+func _draw_bg(c: Control) -> void:
+	var sz := c.size
+	var y_mid := sz.y * 0.56
+	var top_col := Color(0.039, 0.035, 0.063)
+	var mid_col := Color(0.086, 0.070, 0.125)
+	var bot_col := Color(0.047, 0.038, 0.068)
+	c.draw_polygon(PackedVector2Array([Vector2(0, 0), Vector2(sz.x, 0), Vector2(sz.x, y_mid), Vector2(0, y_mid)]),
+		PackedColorArray([top_col, top_col, mid_col, mid_col]))
+	c.draw_polygon(PackedVector2Array([Vector2(0, y_mid), Vector2(sz.x, y_mid), Vector2(sz.x, sz.y), Vector2(0, sz.y)]),
+		PackedColorArray([mid_col, Color(0.11, 0.085, 0.135), Color(0.075, 0.055, 0.085), bot_col]))
+
+	for s in _stars:
+		var tw := 0.55 + 0.45 * sin(_t * float(s["spd"]) + float(s["ph"]))
+		var col := Color(1.0, 0.94, 0.78, float(s["a"]) * tw) if bool(s["warm"]) else Color(0.84, 0.90, 1.0, float(s["a"]) * tw)
+		c.draw_circle(Vector2(float(s["x"]) * sz.x, float(s["y"]) * sz.y), float(s["r"]), col)
+
+
+func _draw_arches(c: Control) -> void:
+	var sz := c.size
+	var ac := Vector2(sz.x * 0.67, sz.y * 0.52)
+	var par := Vector2(_mouse_nx * 8.0, _mouse_ny * 5.0)
+	var arch_c := ac + par * 0.45
+
+	# Soft nested Gothic archway silhouettes receding into mist on the right side
+	for k in [
+		{"w": sz.x * 0.22, "h": sz.y * 0.44, "col": Color(0.055, 0.045, 0.082, 0.55), "thick": 22.0},
+		{"w": sz.x * 0.145, "h": sz.y * 0.34, "col": Color(0.048, 0.039, 0.072, 0.48), "thick": 14.0},
+		{"w": sz.x * 0.085, "h": sz.y * 0.24, "col": Color(0.042, 0.035, 0.064, 0.42), "thick": 9.0},
+	]:
+		var hw := float(k["w"])
+		var hh := float(k["h"])
+		var base_y := ac.y + sz.y * 0.34
+		var spring_y := base_y - hh * 0.66
+		var apex := Vector2(arch_c.x, spring_y - hh * 0.48)
+		var pts := PackedVector2Array()
+		pts.append(Vector2(arch_c.x - hw, base_y))
+		pts.append(Vector2(arch_c.x - hw, spring_y))
+		for s in 10:
+			var u := float(s + 1) / 10.0
+			var lp := Vector2(arch_c.x - hw, spring_y).lerp(Vector2(arch_c.x - hw * 0.65, apex.y + hh * 0.14), u)
+			pts.append(lp.lerp(apex, u * 0.72))
+		pts.append(apex)
+		for s in 10:
+			var u := float(s + 1) / 10.0
+			var rp := apex.lerp(Vector2(arch_c.x + hw * 0.65, apex.y + hh * 0.14), u)
+			pts.append(rp.lerp(Vector2(arch_c.x + hw, spring_y), u * 0.72))
+		pts.append(Vector2(arch_c.x + hw, spring_y))
+		pts.append(Vector2(arch_c.x + hw, base_y))
+		c.draw_polyline(pts, k["col"], float(k["thick"]), true)
+
+	# Faint horizon mist softly dissolving bottom third into shadow
+	var ym := sz.y * 0.64
+	c.draw_polygon(PackedVector2Array([Vector2(0, ym), Vector2(sz.x, ym), Vector2(sz.x, sz.y), Vector2(0, sz.y)]),
+		PackedColorArray([Color(0.06, 0.05, 0.09, 0.0), Color(0.06, 0.05, 0.09, 0.0),
+			Color(0.035, 0.030, 0.055, 0.85), Color(0.030, 0.025, 0.048, 0.90)]))
+
+
+func _draw_rays(c: Control) -> void:
+	var sz := c.size
+	var apex := Vector2(sz.x * 0.71 + sin(_t * 0.12) * 32.0, -sz.y * 0.25)
+	var turn := sin(_t * 0.10) * 0.04
+	for r in _rays:
+		var ang: float = float(r["ang"]) + turn
+		var half: float = r["w"]
+		var breath := 0.72 + 0.28 * sin(_t * float(r["spd"]) + float(r["ph"]))
+		var a: float = float(r["a"]) * breath
+		var ln := sz.y * 1.48
+		var dir := Vector2(sin(ang), cos(ang))
+		var side := Vector2(dir.y, -dir.x)
+		var far := apex + dir * ln
+		var lft := far + side * ln * half
+		var rgt := far - side * ln * half
+		var col := Color(1.0, 0.90, 0.68, a)
+		var mid := Color(1.0, 0.90, 0.68, a * 0.34)
+		var clr := Color(1.0, 0.90, 0.68, 0.0)
+		c.draw_polygon(PackedVector2Array([apex, lft, far]), PackedColorArray([col, clr, mid]))
+		c.draw_polygon(PackedVector2Array([apex, far, rgt]), PackedColorArray([col, mid, clr]))
+
+
+func _draw_dust(c: Control) -> void:
+	var sz := c.size
+	for d in _dust:
+		var px := fmod(float(d["x"]) + _t * float(d["vx"]), 1.0) * sz.x
+		var py := fmod(float(d["y"]) + _t * float(d["vy"]) + 10.0, 1.0) * sz.y
+		var a := float(d["a"]) * (0.65 + 0.35 * sin(_t * 1.8 + float(d["ph"])))
+		var col := Color(1.0, 0.90, 0.58, a) if bool(d["gold"]) else Color(0.86, 0.94, 1.0, a * 0.85)
+		c.draw_circle(Vector2(px, py), float(d["r"]), col)
+
+
+func _draw_vignette(c: Control) -> void:
+	var sz := c.size
+	# Subtle left-column backing gradient so the frameless serif typography always reads crisp
+	var lw := sz.x * 0.44
+	c.draw_polygon(PackedVector2Array([Vector2(0, 0), Vector2(lw, 0), Vector2(lw, sz.y), Vector2(0, sz.y)]),
+		PackedColorArray([Color(0.025, 0.022, 0.042, 0.56), Color(0.025, 0.022, 0.042, 0.0),
+			Color(0.025, 0.022, 0.042, 0.0), Color(0.025, 0.022, 0.042, 0.62)]))
+
+
+func _draw_title_rule() -> void:
+	if _title_rule == null:
+		return
+	var w := _title_rule.size.x
+	var h := _title_rule.size.y * 0.5
+	var c0 := Color(0.95, 0.82, 0.48, 0.72)
+	var c1 := Color(0.95, 0.82, 0.48, 0.0)
+	_title_rule.draw_polygon(PackedVector2Array([
+		Vector2(0.0, h - 1.2), Vector2(w * 0.65, h - 0.8), Vector2(w, h),
+		Vector2(w * 0.65, h + 0.8), Vector2(0.0, h + 1.2)
+	]), PackedColorArray([c0, Color(0.95, 0.82, 0.48, 0.35), c1, Color(0.95, 0.82, 0.48, 0.35), c0]))
 
 
 func _layout_responsive() -> void:
 	var vp := get_viewport()
-	var vp_sz := vp.get_visible_rect().size if vp else Vector2(1920.0, 1080.0)
-	if vp_sz.x <= 0.0 or vp_sz.y <= 0.0:
-		vp_sz = Vector2(1920.0, 1080.0)
-	var vp_w := vp_sz.x
-	var vp_h := vp_sz.y
+	var sz := vp.get_visible_rect().size if vp else Vector2(1920.0, 1080.0)
+	if sz.x <= 0.0 or sz.y <= 0.0:
+		sz = Vector2(1920.0, 1080.0)
+	var w := sz.x
+	var h := sz.y
+
+	_menu_left = clampf(w * 0.095, 72.0, 185.0)
+	var title_top := clampf(h * 0.16, 95.0, 190.0)
+	var title_fs := clampi(int(h * 0.086), 54, 92)
 
 	if _title_lbl:
-		var tw_w := minf(920.0, vp_w - 80.0)
-		_title_lbl.offset_left = -tw_w * 0.5
-		_title_lbl.offset_right = tw_w * 0.5
-		_title_lbl.offset_top = vp_h * 0.04
-		_title_lbl.offset_bottom = vp_h * 0.148
-		_title_lbl.add_theme_font_size_override("font_size", clampi(int(vp_h * 0.088), 58, 96))
+		_title_lbl.position = Vector2(_menu_left, title_top)
+		_title_lbl.size = Vector2(w * 0.44, float(title_fs) * 1.35)
+		_title_lbl.add_theme_font_size_override("font_size", title_fs)
 
-	if _flourish:
-		var fl_w := clampf(vp_w * 0.24, 240.0, 380.0)
-		_flourish.offset_left = -fl_w * 0.5
-		_flourish.offset_right = fl_w * 0.5
-		_flourish.offset_top = vp_h * 0.142
-		_flourish.offset_bottom = vp_h * 0.168
+	if _title_rule:
+		_title_rule.position = Vector2(_menu_left + 2.0, title_top + float(title_fs) * 1.22)
+		_title_rule.size = Vector2(clampf(w * 0.22, 220.0, 380.0), 8.0)
+		_title_rule.queue_redraw()
 
+	var sub_fs := clampi(int(h * 0.025), 18, 26)
 	if _sub_lbl:
-		var sub_w := minf(760.0, vp_w - 100.0)
-		_sub_lbl.offset_left = -sub_w * 0.5
-		_sub_lbl.offset_right = sub_w * 0.5
-		_sub_lbl.offset_top = vp_h * 0.172
-		_sub_lbl.offset_bottom = vp_h * 0.218
-		_sub_lbl.add_theme_font_size_override("font_size", clampi(int(vp_h * 0.025), 20, 27))
+		_sub_lbl.position = Vector2(_menu_left + 2.0, title_top + float(title_fs) * 1.38)
+		_sub_lbl.size = Vector2(w * 0.42, 42.0)
+		_sub_lbl.add_theme_font_size_override("font_size", sub_fs)
 
-	var bar_top_off := -clampf(vp_h * 0.205, 166.0, 222.0)
-	var bar_bot_off := -clampf(vp_h * 0.115, 86.0, 126.0)
-	if _menu_bar:
-		var bar_w := minf(900.0, maxf(640.0, vp_w - 80.0))
-		_menu_bar.offset_left = -bar_w * 0.5
-		_menu_bar.offset_right = bar_w * 0.5
-		_menu_bar.offset_top = bar_top_off
-		_menu_bar.offset_bottom = bar_bot_off
-	if _menu_hbox:
-		_menu_hbox.add_theme_constant_override("separation", clampi(int(vp_w * 0.018), 16, 34))
+	_menu_top = clampf(h * 0.44, title_top + float(title_fs) * 2.15, h * 0.54)
+	_btn_step = clampf(h * 0.062, 44.0, 64.0)
+	var btn_fs := clampi(int(h * 0.034), 24, 34)
+	if _menu_box:
+		_menu_box.position = Vector2(_menu_left, _menu_top)
+		_menu_box.size = Vector2(360.0, _btn_step * 4.2)
+	for i in _menu_btns.size():
+		var b := _menu_btns[i]
+		b.add_theme_font_size_override("font_size", btn_fs)
+		b.size = Vector2(300.0, _btn_step * 0.88)
+		b.position = Vector2(42.0 if i == _focused_idx else 26.0, float(i) * _btn_step)
+	if _feather_cursor:
+		_feather_cursor.position.x = 0.0
+		_feather_glow.position.x = -15.0
+		_move_feather_to(_focused_idx)
 
 	if _hint_lbl:
-		var hint_w := minf(1040.0, vp_w - 60.0)
-		_hint_lbl.offset_left = -hint_w * 0.5
-		_hint_lbl.offset_right = hint_w * 0.5
-		_hint_lbl.offset_top = -clampf(vp_h * 0.072, 56.0, 80.0)
-		_hint_lbl.offset_bottom = -20.0
+		var hfs := clampi(int(h * 0.018), 15, 19)
+		_hint_lbl.add_theme_font_size_override("font_size", hfs)
+		_hint_lbl.position = Vector2(_menu_left, h - clampf(h * 0.085, 52.0, 88.0))
+		_hint_lbl.size = Vector2(w * 0.72, 34.0)
 
-	var menu_top_y := vp_h + bar_top_off
-	_hero_base_y = vp_h * 0.226
-	_hero_height = clampf(menu_top_y - _hero_base_y - 16.0, 240.0, 470.0)
-	var hero_w := _hero_height * 0.96
+	if _ver_lbl:
+		_ver_lbl.add_theme_font_size_override("font_size", clampi(int(h * 0.018), 15, 19))
+		_ver_lbl.position = Vector2(w - 220.0, h - clampf(h * 0.085, 52.0, 88.0))
+		_ver_lbl.size = Vector2(160.0, 34.0)
+
+	# Right-center canon ghost hero + wing echo composition
+	_hero_center = Vector2(w * 0.68, h * 0.52)
+	var hero_h := clampf(h * 0.56, 360.0, 620.0)
+	var hero_aspect := 240.0 / 685.0
+	if _hero_art and _hero_art.texture:
+		hero_aspect = float(_hero_art.texture.get_width()) / float(maxi(1, _hero_art.texture.get_height()))
+	_hero_size = Vector2(hero_h * hero_aspect, hero_h)
+
 	if _hero_art:
-		_hero_art.offset_left = -hero_w * 0.5 - 16.0
-		_hero_art.offset_right = hero_w * 0.5 - 16.0
-		_hero_art.offset_top = _hero_base_y
-		_hero_art.offset_bottom = _hero_base_y + _hero_height
-		_hero_art.pivot_offset = Vector2(hero_w * 0.5, _hero_height * 0.5)
-	if _hero_reflect:
-		_hero_reflect.offset_left = -hero_w * 0.5 - 16.0
-		_hero_reflect.offset_right = hero_w * 0.5 - 16.0
-		_hero_reflect.offset_top = _hero_base_y + _hero_height - 26.0
-		_hero_reflect.offset_bottom = _hero_base_y + _hero_height * 1.56
+		_hero_art.size = _hero_size
+		_hero_art.position = _hero_center - _hero_size * 0.5
+		_hero_art.pivot_offset = _hero_size * 0.5
 
-	if _halo:
-		var halo_w := clampf(vp_w * 0.48, 520.0, 800.0)
-		var halo_h := clampf(vp_h * 0.56, 380.0, 620.0)
-		var cy := (_hero_base_y + _hero_height * 0.5) - vp_h * 0.5
-		_halo.offset_left = -halo_w * 0.5
-		_halo.offset_right = halo_w * 0.5
-		_halo.offset_top = cy - halo_h * 0.5
-		_halo.offset_bottom = cy + halo_h * 0.5
+	var wing_h := hero_h * 0.88
+	var wing_aspect := 1.28
+	if _wing_echo and _wing_echo.texture:
+		wing_aspect = float(_wing_echo.texture.get_width()) / float(maxi(1, _wing_echo.texture.get_height()))
+	_wing_size = Vector2(wing_h * wing_aspect, wing_h)
+	_wing_center = _hero_center + Vector2(0.0, -hero_h * 0.02)
+	if _wing_echo:
+		_wing_echo.size = _wing_size
+		_wing_echo.position = _wing_center - _wing_size * 0.5
+		_wing_echo.pivot_offset = _wing_size * 0.5
 
-	if _breeze:
-		_breeze.position = vp_sz * 0.5
-		_breeze.emission_rect_extents = vp_sz * 0.52
+	if _tail_mist:
+		var mw := hero_h * 0.95
+		var mh := hero_h * 0.55
+		_tail_mist.size = Vector2(mw, mh)
+		_tail_mist.position = Vector2(_hero_center.x - mw * 0.5, _hero_center.y + hero_h * 0.22 - mh * 0.5)
+
+	if _wind_back:
+		_wind_back.size = Vector2(w * 0.62, hero_h * 0.56)
+		_wind_back.position = Vector2(w * 0.34, _hero_center.y - hero_h * 0.26)
+	if _wind_front:
+		_wind_front.size = Vector2(w * 0.52, hero_h * 0.40)
+		_wind_front.position = Vector2(w * 0.42, _hero_center.y + hero_h * 0.04)
 
 
 func _play_entrance_stagger() -> void:
-	var items: Array = [
-		[_title_lbl, 0.04, 0.45],
-		[_flourish, 0.14, 0.40],
-		[_sub_lbl, 0.22, 0.42],
-		[_hero_art, 0.30, 0.50],
-		[_menu_bar, 0.42, 0.45],
-		[_hint_lbl, 0.54, 0.40],
-	]
-	for spec in items:
+	for spec in [
+		[_title_lbl, 0.06, 0.50],
+		[_title_rule, 0.16, 0.42],
+		[_sub_lbl, 0.24, 0.45],
+		[_menu_box, 0.34, 0.45],
+		[_hint_lbl, 0.48, 0.45],
+		[_ver_lbl, 0.48, 0.45],
+		[_hero_art, 0.18, 0.55],
+	]:
 		var ctrl := spec[0] as Control
 		if ctrl == null:
 			continue
@@ -480,44 +672,93 @@ func _play_entrance_stagger() -> void:
 		tw.tween_interval(float(spec[1]))
 		tw.tween_property(ctrl, "modulate:a", 1.0, float(spec[2])).set_trans(Tween.TRANS_SINE)
 
-	if _hero_reflect:
-		_hero_reflect.modulate.a = 0.0
-		var rtw := _hero_reflect.create_tween()
-		rtw.tween_interval(0.32)
-		rtw.tween_property(_hero_reflect, "modulate:a", 0.16, 0.55).set_trans(Tween.TRANS_SINE)
+	if _wing_echo:
+		_wing_echo.modulate.a = 0.0
+		var wtw := _wing_echo.create_tween()
+		wtw.tween_interval(0.28)
+		wtw.tween_property(_wing_echo, "modulate:a", 0.18, 0.70).set_trans(Tween.TRANS_SINE)
 
 
 func _process(delta: float) -> void:
 	_t += delta
-	MatLib3D.animate_spirit_orbs(get_tree(), _t)
+	var vp := get_viewport()
+	if vp:
+		var vsz := vp.get_visible_rect().size
+		if vsz.x > 0.0 and vsz.y > 0.0:
+			var mp := vp.get_mouse_position()
+			var tx := clampf((mp.x / vsz.x - 0.5) * 2.0, -1.0, 1.0)
+			var ty := clampf((mp.y / vsz.y - 0.5) * 2.0, -1.0, 1.0)
+			_mouse_nx = lerpf(_mouse_nx, tx, delta * 3.5)
+			_mouse_ny = lerpf(_mouse_ny, ty, delta * 3.5)
+
+	if _bg_layer:
+		_bg_layer.queue_redraw()
+	if _arch_layer:
+		_arch_layer.queue_redraw()
+	if _rays_layer:
+		_rays_layer.queue_redraw()
+	if _dust_layer:
+		_dust_layer.queue_redraw()
+
+	if _wind_back_mat:
+		_wind_back_mat.set_shader_parameter("time", _t)
+	if _wind_front_mat:
+		_wind_front_mat.set_shader_parameter("time", _t)
+
+	var bob := sin(_t * 1.45) * 8.0
+	var par := Vector2(_mouse_nx * 7.0, _mouse_ny * 5.0)
 	if _hero_art:
-		var bob := sin(_t * 1.7) * 7.0
-		_hero_art.offset_top = _hero_base_y + bob
-		_hero_art.offset_bottom = _hero_base_y + _hero_height + bob
-		if _hero_reflect:
-			_hero_reflect.offset_top = _hero_base_y + _hero_height - 26.0 - bob * 0.5
-			_hero_reflect.offset_bottom = _hero_base_y + _hero_height * 1.56 - bob * 0.5
-	if _halo:
-		_halo.modulate.a = 0.20 + sin(_t * 1.3) * 0.05
-	if _vista_cam:
-		_vista_cam.position.x = sin(_t * 0.28) * 0.55
-		_vista_cam.position.y = 2.35 + sin(_t * 0.42) * 0.12
-		_vista_cam.look_at(Vector3(sin(_t * 0.18) * 0.35, 2.05, -18.0), Vector3.UP)
-	for s in _vista_spirits:
-		var n: Node3D = s["node"]
-		var base: Vector3 = s["base"]
-		var ph: float = s["ph"]
-		if is_instance_valid(n):
-			n.position = base + Vector3(sin(_t * 0.85 + ph) * 0.45, sin(_t * 1.3 + ph) * 0.25, cos(_t * 0.7 + ph) * 0.45)
+		_hero_art.position = _hero_center - _hero_size * 0.5 + Vector2(par.x, bob + par.y)
+
+	if _wing_echo:
+		var w_sc := 1.0 + sin(_t * 0.9) * 0.025
+		_wing_echo.scale = Vector2(w_sc, w_sc)
+		_wing_echo.position = _wing_center - _wing_size * 0.5 + Vector2(par.x * 0.75, bob * 0.7 + par.y * 0.75)
+		_wing_echo.modulate.a = 0.15 + sin(_t * 1.1) * 0.04
+
+	if _esinti_orb and _esinti_atlas:
+		var gtex := _esinti_atlas.atlas
+		if gtex:
+			var fw := float(gtex.get_width()) / 4.0
+			var f_idx := int(_t * 6.0) % 4
+			_esinti_atlas.region = Rect2(fw * float(f_idx), 0, fw, float(gtex.get_height()))
+		var osz := Vector2(42.0, 52.0)
+		_esinti_orb.size = osz
+		var opos := _hero_center + Vector2(-_hero_size.x * 0.68 + sin(_t * 1.2) * 14.0,
+			-_hero_size.y * 0.10 + cos(_t * 1.7) * 11.0 + bob * 0.6) + par * 1.15
+		_esinti_orb.position = opos - osz * 0.5
+		if _esinti_glow:
+			_esinti_glow.size = Vector2(128.0, 128.0)
+			_esinti_glow.position = opos - Vector2(64.0, 64.0)
+
+	if not _blue_wisps.is_empty():
+		var sz := get_viewport().get_visible_rect().size if get_viewport() else Vector2(1920, 1080)
+		for bw in _blue_wisps:
+			var sp: Dictionary = bw["spec"]
+			var ph := float(sp["ph"])
+			var tr := bw["node"] as TextureRect
+			var at := bw["atlas"] as AtlasTexture
+			var idx := int(_t * 5.0 + ph) % 4
+			at.region = Rect2(float(bw["fw"]) * float(idx), 0, float(bw["fw"]), float(bw["fh"]))
+			var wh := float(sp["h"])
+			var wsz := Vector2(wh * 0.8, wh)
+			tr.size = wsz
+			var base := Vector2(sz.x * float(sp["rx"]), sz.y * float(sp["ry"]))
+			tr.position = base - wsz * 0.5 + Vector2(sin(_t * 0.9 + ph) * 14.0, cos(_t * 1.3 + ph) * 10.0) + par * 0.5
+
+	if _feather_cursor:
+		_feather_cursor.rotation_degrees = -22.0 + sin(_t * 2.3) * 4.0
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if _credits_open or _starting or event.is_echo():
 		return
-	if event.is_action_pressed("move_left") or event.is_action_pressed("ui_left"):
+	if event.is_action_pressed("move_up") or event.is_action_pressed("ui_up") \
+			or event.is_action_pressed("move_left") or event.is_action_pressed("ui_left"):
 		get_viewport().set_input_as_handled()
 		_step_focus(-1)
-	elif event.is_action_pressed("move_right") or event.is_action_pressed("ui_right"):
+	elif event.is_action_pressed("move_down") or event.is_action_pressed("ui_down") \
+			or event.is_action_pressed("move_right") or event.is_action_pressed("ui_right"):
 		get_viewport().set_input_as_handled()
 		_step_focus(1)
 	elif event.is_action_pressed("interact") or event.is_action_pressed("skip_dialog") or event.is_action_pressed("ui_accept"):

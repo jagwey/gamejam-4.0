@@ -1,108 +1,147 @@
-# Esinti — GameJam 4.0
+# ESİNTİ
 
-Tema: *Kanatlarını tasarla, rüzgarı arkana al*. Tasarım: [docs/GDD.md](docs/GDD.md).
-Godot **4.7.2** (standard, GDScript), 2D, 1920×1080, stretch `canvas_items`.
+> *Kanatlarını seçimler örer; rüzgârı arkana al.*
 
-## Çalıştırma
+[![Motor](https://img.shields.io/badge/Godot-4.7.2-478cbf?logo=godotengine&logoColor=white)](https://godotengine.org/)
+[![Sürüm](https://img.shields.io/badge/S%C3%BCr%C3%BCm-v3.6.3-e8c56b)](https://github.com/jagwey/gamejam-4.0/releases/latest)
+[![Platform](https://img.shields.io/badge/Platform-Windows%2064--bit-2b2d42)](https://github.com/jagwey/gamejam-4.0/releases/latest)
 
-```sh
-GODOT=C:/Users/Osman/tools/godot472/Godot_v4.7.2-stable_win64_console.exe
-"$GODOT" --path . --editor                               # editörde aç
-"$GODOT" --path .                                        # oyunu oynat
-"$GODOT" --headless --path . -s res://tools/smoke_test.gd   # otomatik test (tüm yolu oynar)
-python tools/generate_placeholders.py                    # eksik placeholder PNG'leri üretir
+**Esinti**, **GameJam 4.0** için Godot 4.7.2 ile geliştirilen, el çizimi HD-2D karakterlerin gerçek 3D mekânlarla buluştuğu anlatı odaklı bir **Araf yolculuğu** oyunudur. Öldükten sonra Araf koridorunda gözlerini tek kırık kanatla açan bir ruhun, dört kilit anısını yeniden yaşayarak verdiği kararlarla kanatlarını — ve nihai yazgısını — örmesini konu alır.
+
+<p align="center">
+  <img src="docs/screenshots/01_title.png" alt="Esinti v3.6.3 Ana Menü" width="90%" />
+</p>
+
+- **İndir ve Oyna (Windows):** [Son Sürüm (`v3.6.3`)](https://github.com/jagwey/gamejam-4.0/releases/latest)
+- **GameJam Sunumu:** [presentation/Esinti_GameJam_Sunum.pptx](presentation/Esinti_GameJam_Sunum.pptx)
+- **Ses ve Müzik Atıfları:** [assets/audio/ATTRIBUTION.md](assets/audio/ATTRIBUTION.md)
+
+---
+
+## Hikâye ve Oynanış Akışı
+
+### 1. Açılış Sinematiği (Prolog)
+Oyun, altı panellik etkileşimli bir açılışla başlar: *"Bir zamanlar her ruhun bir çift kanadı vardı."* Verdiğin ya da vermekten kaçındığın kararların tüylerini döktüğünü gördükten sonra, Araf'tan seni çağıran ilk rüzgârla uyanırsın.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/02_prologue_wings.png" alt="Prolog — Kanatların Hikâyesi" /></td>
+    <td width="50%"><img src="docs/screenshots/03_prologue_wind.png" alt="Prolog — Kanon Ruh ve Esinti Hüzmesi" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><i>"Bir zamanlar her ruhun bir çift kanadı vardı."</i></sub></td>
+    <td align="center"><sub><i>"Kanatlarını yeniden tasarla. Rüzgârı arkana al."</i></sub></td>
+  </tr>
+</table>
+
+### 2. 3D / HD-2D Araf Koridoru ve Dört Anı Odası
+Araf koridorunda **Baş Melek** seni karşılar; yol boyunca karşına çıkan **5 yankıyı**, gizli **Ruh Görüşü** kıvılcımlarını ve önüne çıkan gölge tehditlerini **Esinti** rehberinle aşarsın. Her biri ayrı 3D açık-ön diorama olarak kurgulanan dört anı odasında yalnızca izlemezsin — o anı yeniden yaşar ve kararını eyleminle verirsin:
+
+1. **On Üç Yaş Anısı — Kedi Börek:** Aç kalan kedinin mama kabını bul, tehlikeden koru ya da ihmal et.
+2. **Yirmi İki Yaş Anısı — Mektup:** Yağmur altında dağılmış **6 mektup parçasını** topla veya yarım bırak.
+3. **Yirmi Dokuz Yaş Anısı — Son Telefon:** Barda peşine düşen **4 mor gölgeyi** Esinti'yle dağıtıp telefonu yanıtla.
+4. **Otuz Yedi Yaş Anısı — Yağmur Kazası:** Enkazın başında yolunu seç: `[E]` ile yaralıyı kurtar ya da `[Space]` ile geçip git.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/04_corridor.png" alt="3D Araf Koridoru ve Baş Melek" /></td>
+    <td width="50%"><img src="docs/screenshots/05_room_crash.png" alt="Otuz Yedi Yaş Anısı — 3D Yağmur Kazası Odası" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>3D Araf Koridoru, Baş Melek kapısı ve rehber Esinti</sub></td>
+    <td align="center"><sub>Otuz Yedi Yaş Anısı — kaza diorama sahnesi ve karar anı</sub></td>
+  </tr>
+</table>
+
+### 3. Ayna Gölü, Üç Yazgı ve Siyah Ayna Epiloğu
+Koridorun sonundaki **Ayna Gölü**, seçimlerinle şekillenen ruh yansımanı suyun yüzeyinde gösterir. Ardından merhametinle topladığın **sarı ışıklar** ile bencilliğinden doğan **siyah hüzmelerin** dengesine göre üç sondan birine ulaşırsın:
+
+- **ESİNTİ (Cennet):** Yükselen sarı ışıklar kırık kanatlarını tamamlar ve ruh arınarak göğe yükselir.
+- **KÜL (Cehennem):** Karanlık kıvılcımlar birleşir; önden ve arkadan ruhu saran alevli dövme demir zincirler direnişi kırıp aşağı sürükler.
+- **ARAF (Void):** İki kefenin tam ortasında, ne yükselecek kadar hafif ne düşecek kadar ağır sıkışmışlık.
+
+> Her üç finalin ardından ekran kararır; siyah ayna epiloğu yalnızca oyuncunun kendi vicdanıyla yüzleştiği *"Onun bir adı yoktu."* kartlarıyla kapanır.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/06_ending_heaven.png" alt="Esinti — Cennet Sonu" /></td>
+    <td width="50%"><img src="docs/screenshots/09_ending_void.png" alt="Araf — Boşluk Sonu" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>ESİNTİ (Cennet):</b> <i>"Önemli olan günahlarınız değil, o günahlarınızdan vazgeçip doğru yolu bulmaktır."</i></sub></td>
+    <td align="center"><sub><b>ARAF (Void):</b> <i>"Ne yükselecek kadar hafif, ne düşecek kadar ağır..."</i></sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/07_ending_hell_chains.png" alt="Kül — Alevli Zincirler Direniş" /></td>
+    <td width="50%"><img src="docs/screenshots/08_ending_hell_pull.png" alt="Kül — Alevlere Sürükleniş" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>KÜL (Cehennem):</b> Önden ve arkadan saran alevli zincirler</sub></td>
+    <td align="center"><sub><b>KÜL (Cehennem):</b> Şiddetli sarsıntı ve alevlere çekiliş</sub></td>
+  </tr>
+</table>
+
+---
+
+## Kontroller
+
+| Tuş | İşlev |
+| --- | --- |
+| `W A S D` / Ok Tuşları | Yürüme / Ana menüde gezinme |
+| `E` | Etkileşim (Baş Melek, yankılar, anı kapıları, seçim) |
+| `F` / `Sol Tık` | Esinti'yi çağır / gönder (fener yakma, hayalet ve mor gölge dağıtma) |
+| `TAB` / `Sağ Tık` | Ruh Görüşü (üstten kamera ve gizli ruh izleri) |
+| `Space` / `Enter` | Onayla (Prologda basılı tut-geç · 37 yaş kaza seçiminde geç) |
+| `ESC` | Duraklatma / Ses ve Ekran Ayarları |
+| `R` / `M` | Final ekranında Yeniden Başla (`R`) veya Ana Menüye Dön (`M`) |
+
+---
+
+## Öne Çıkan Teknik ve İşitsel Özellikler
+
+- **Kanon Ruh Birliği & El Çizimi Estetik:** Açılış ekranından 3D anı odalarına ve üç finale kadar tüm 2D/UI sahneleri ekip çizimi tek kanon ruh modeli (`hero_spirit_cut.png`, `hero_spirit_sad.png`) ve temiz kenarlı kanat silueti (`ending_heaven_cut.png`) etrafında birleşir.
+- **4 Kalp Can & Checkpoint Sistemi:** Tehditler kalp eksiltir; düştüğünde baştan başlamak yerine mürekkep örtüyle (`"Araf seni geri çekti..."`) son koridor/oda eşiğine dönersin.
+- **Duruma Göre Dinamik Ses ve Müzik:** `Audio` yöneticisi prolog, koridor, gerilim (`threat_pulse.ogg`), Cennet yükselişi (`heaven_rise.ogg`) ve Cehennem çekilişi (`hell_drag.ogg`) katmanlarını diyalog ducking'i ve 6 özel final SFX'iyle (`light_swell`, `heaven_shimmer`, `rope_snap_hook`, `rope_tension`, `drag_down`, `heavy_impact_dark`) gerçek zamanlı miksler.
+
+---
+
+## Geliştirici Kurulumu ve Test
+
+Projeyi kaynaktan çalıştırmak veya paketlemek için **Godot Engine 4.7.2** gereklidir:
+
+```powershell
+# 1. Varlıkları içe aktar (ilk açılışta)
+Godot_v4.7.2-stable_win64_console.exe --headless --path . --import
+
+# 2. Tam uçtan uca smoke test (Prolog + 3D koridor + 4 anı odası + 3 final + menü)
+Godot_v4.7.2-stable_win64_console.exe --headless --path . -s res://tools/smoke_test.gd
+
+# 3. Windows Desktop release export (varsa export şablonu 4.7.2.stable ile)
+Godot_v4.7.2-stable_win64_console.exe --headless --path . --export-release "Windows Desktop" build/windows/Esinti.exe
 ```
 
-Kontroller: **WASD / oklar** hareket · **Sol tık / F** esinti dalgası (hayaletler) · **E** etkileşim / kapı aç / anıyı kurtar / mini oyun eylemi · **Space** diyalog/sahne ilerlet, seçimde Geç (ilk 1,2 sn kilitli) · **ESC** duraklatma ve ayarlar · jenerikte **Space** geç · finalde **R** yeniden başla / **M** ana menü.
+### Proje Klasör Yapısı
 
-Hikâyenin kaynağı: [docs/STORY.md](docs/STORY.md) (GDD ile çelişirse STORY geçerli).
-
-## Klasör yapısı
-
-```
-project.godot
-assets/<kategori>/<isim>.png     tüm görseller (placeholder → gerçek çizim, aynı ad)
-data/memories/0N_<id>.tres       anı metinleri + görselleri (MemoryData)
-scenes/
-  main.tscn                      dünya: boşluk, melek, 4 anı, bitiş tetikleyici, HUD
-  actors/  player, archangel, breeze (esinti), wisp (hüzme), ghost (kötü ruh)
-  memory/  memory.tscn           tek anı adası (data ile beslenir)
-  ui/      dialog_box (autoload "Dialog"), moment_timer, intro_eyes, theme.tres
+```text
+assets/           # Ekip el çizimleri, UI dokuları, fontlar (Lora/Nunito/VT323) ve dinamik ses/müzik
+data/memories/    # 4 anı odası veri kaynakları (*.tres)
+docs/screenshots/ # README ve sürüm notları görselleri
+presentation/     # 14 slaytlık GameJam sunum dosyası (.pptx)
+scenes/           # title.tscn, main.tscn ve alt sahneler
 scripts/
-  autoload/game_state.gd         GameState: yellow_count, black_count, memory_results
-  actors/  player, archangel, breeze, wisp, wisp_trail, ghost
-  memory/  memory_data.gd (Resource), memory.gd (akış)
-  ui/      dialog_box, moment_timer, intro_eyes
-  world/   main.gd (akış), ending.gd (3 final), ghost_spawner.gd, infinite_strip.gd (sonsuz tekrar eden zemin/parallax)
-tools/     generate_placeholders.py, smoke_test.gd
+  autoload/       # GameState ve dinamik Audio katmanı
+  ui/             # 2D ana menü, ayarlar, duraklatma, jenerik, diyalog kutusu ve HUD
+  world/          # Prolog sinematiği ve ortak anlatı bileşenleri
+  world3d/        # 3D Araf koridoru, 4 diorama anı odası, Ayna Gölü, ruh rig ve 3D finaller
+tools/            # Otomatik smoke_test.gd ve görsel yakalama doğrulama araçları
 ```
 
-Akış (v2): canlı başlık ekranı (`scenes/title.tscn`) → 4 dizelik edebi prolog (`scripts/world/prologue.gd`) → göz açılır (`IntroEyes`) → Yankı 1 (`photo`) → Baş Melek (x=1900, felsefi soru-cevap) → 14.800 px Anılar Koridoru (4 oynanabilir anı kapısı/odası: kedi 3800, mektup 7000, cevapsız arama 10200, kaza 12800 — her odada 3 keşif noktası + ortam konuşma baloncukları; toplam 5 etkileşimli koridor yankısı) → Ayna Gölü (`MirrorPool`, x=14050) → final (14800). Kurtarılan anı oynanabilir mini oyuna geçer (`scripts/minigames/`: kâseyi bul ve taşı · 6 mektup parçası topla · kalabalığı yarıp 3. çalıştan önce telefonu aç · E spam ile kapıyı zorla, eşini yola taşı); kaybedilemez. Final: sarı > siyah = Cennet, siyah > sarı = Cehennem, eşit = Hiçlik → 10 sn `"Onun bir adı yoktu."` siyah ayna epilogu → gerçek ekip jeneriği (OSMAN, FATİH, AYDIN, ARDA, EDA) → `[R]` yeniden başla / `[M]` ana menü. Ses: `Audio` autoload, Music/SFX/Ambience bus, low-pass filtre ve kalıcı ayarlar.
+---
 
-### Yeni anı / metin değiştirme
-`data/memories/*.tres` dosyasını editörde aç: `intro_lines`, `regret_lines`, `action_prompt`, `redeem_shout`, `redeem_lines`, `fail_lines`, `choice_seconds`, `redeem_flash`, `ghosts_on_redeem`, üç görsel. Kod değişmez.
-Satır etiketleri: `[Konuşan] metin` (konuşan adı; `[] ` = adsız) · `[EKRAN] metin` (ekranda büyük yazı) · `[EFEKT] mektup|sicak_isik|duman` · `[HUZME]` (hüzme bu satırda çıkar; yoksa anı sonunda). Yeni anı = yeni `.tres` + `main.tscn`'de `scenes/memory/memory.tscn` instance'ı, `data` alanına ata.
+## Ekip
 
-### Kancalar
-- **Düşmanlar:** `scripts/actors/player.gd` → `_apply_hits()`. `enemy_hurtbox` katmanında (layer 4, değer 8) olup `take_hit(damage, from)` metodu olan her Area2D/Body vurulur. Hayalet (`scripts/actors/ghost.gd`) bunu kullanır: 2 vuruşta dağılır; dokunursa geri itme + kısa karanlık titreme. `STEALS_WISP_ON_TOUCH := false` → `true` yapılırsa dokunuş son sarı hüzmeyi çalar.
-- **Hayalet doğurma:** her kurtarıştan sonra `ghosts_on_redeem` kadar (anı 4: 3), aynı anda en fazla 4 (`scripts/world/ghost_spawner.gd`). Diyalog/final sırasında doğmaz; final başında temizlenir.
-- **Final:** `scripts/world/ending.gd` → `play()`; sadece `GameState.get_ending()` (sayılar) belirler. Test için `play(&"heaven" | &"hell" | &"void")`.
-- **Ekran flaşı / yazı:** `call_group("screen_flash", "flash", Color.WHITE)` · `call_group("screen_flash", "dark_flicker")` · `get_first_node_in_group("screen_text").show_big_text("...")`.
-
-## Asset isimlendirme (tasarımcı için)
-
-Kural: `res://assets/<kategori>/<isim>.png`. Gerçek çizimi **aynı ad ve aynı boyutla** üzerine kaydet; Godot editörü açılınca yeniden import eder, kod değişmez. Boyut değişirse çoğu yerde sorun olmaz ama konumlar bu boyutlara göre ayarlı. `generate_placeholders.py` var olan dosyanın **üzerine yazmaz** (`--force` hariç).
-Pivot: karakterler **ayak ortası** zemine oturur (sprite merkezinin altında); şeffaf arka plan (PNG, RGBA).
-
-| Dosya | Boyut (px) | Ne |
-|---|---|---|
-| `assets/player/player.png` | 96×160 | Oyuncu, sağa bakıyor (sola flip edilir) |
-| `assets/player/attack_slash.png` | 160×96 | Vuruş izi, sağa doğru |
-| `assets/npc/archangel.png` | 160×260 | Baş Melek |
-| `assets/fx/breeze_particle.png` | 32×32 | Esinti parçacığı (beyaz/açık, toplamalı blend) |
-| `assets/fx/glow_soft.png` | 256×256 | Yumuşak beyaz ışık lekesi (hale, ada ışığı) |
-| `assets/fx/wisp_yellow.png` | 48×48 | Sarı hüzme çekirdeği |
-| `assets/fx/wisp_black.png` | 48×48 | Siyah hüzme çekirdeği (kenarı mor) |
-| `assets/fx/smoke_particle.png` | 32×32 | Siyah hüzme duman parçacığı |
-| `assets/env/specks_far.png` | 2048×1080 | Uzak toz katmanı, **yatayda kesintisiz tekrar** |
-| `assets/env/specks_mid.png` | 2048×1080 | Orta toz katmanı, yatayda tekrar |
-| `assets/env/floor_dust.png` | 2048×256 | Zemin tozu şeridi, yatayda tekrar (yürüme şeridi ~y 60–200) |
-| `assets/memories/cat/scene.png` | 640×400 | Anı 1 (çocukluk, kedi) – ilk hâl |
-| `assets/memories/cat/redeemed.png` | 640×400 | Anı 1 – kurtarıldı |
-| `assets/memories/cat/failed.png` | 640×400 | Anı 1 – kaçırıldı |
-| `assets/memories/letter/scene.png` | 640×400 | Anı 2 (16 yaş, mektup) – ilk hâl |
-| `assets/memories/letter/redeemed.png` | 640×400 | Anı 2 – kurtarıldı |
-| `assets/memories/letter/failed.png` | 640×400 | Anı 2 – kaçırıldı |
-| `assets/memories/call/scene.png` | 640×400 | Anı 3 (25 yaş, cevapsız arama) – ilk hâl |
-| `assets/memories/call/redeemed.png` | 640×400 | Anı 3 – kurtarıldı |
-| `assets/memories/call/failed.png` | 640×400 | Anı 3 – kaçırıldı |
-| `assets/memories/crash/scene.png` | 640×400 | Anı 4 (37 yaş, kaza) – ilk hâl |
-| `assets/memories/crash/redeemed.png` | 640×400 | Anı 4 – kurtarıldı |
-| `assets/memories/crash/failed.png` | 640×400 | Anı 4 – kaçırıldı |
-| `assets/ui/timer_ring_bg.png` | 192×192 | "An kaçıyor" halkası arka planı |
-| `assets/ui/timer_ring_fill.png` | 192×192 | Halkanın dolan kısmı (beyaz çiz, kod renklendirir) |
-| `assets/ui/key_e.png` | 64×64 | E tuşu ikonu |
-| `assets/ui/eyelid.png` | 1920×700 | Göz kapağı (siyah, alt kenar yumuşak); alt kapak bunun dikey flip'i |
-| `assets/ui/icon.png` | 128×128 | Uygulama ikonu |
-| `assets/enemies/ghost.png` | 96×128 | Kötü ruh / hayalet (yarı saydam çizilebilir; kod ayrıca %60 opaklık verir), ayak ortası pivot |
-| `assets/player/wings.png` | 240×150 | Cennet finali kanatları (oyuncunun arkasında, merkez sırt hizası) |
-| `assets/fx/paper_piece.png` | 24×18 | Mektup parçası (anı 2 birleştirme efekti) |
-| `assets/fx/rope.png` | 64×24 | Cehennem finali ip dokusu, **yatayda kesintisiz tekrar** (Line2D tile) |
-
-v2 ek dosyalar (strip'lerde kare sayısı genişlik/kare boyundan hesaplanır):
-
-| Dosya | Ne |
-|---|---|
-| `assets/player/hero_idle.png`, `hero_walk.png` | Oyuncu durma ve yürüme animasyon strip'leri (kare 256×384) |
-| `assets/player/hero_attack.png` | Esinti Dalgası ışık dalgası animasyon strip'i (kare 384×384) |
-| `assets/player/wings_open.png` | Cennet finali kanat açılma strip'i (kare 768×512) |
-| `assets/npc/archangel_idle.png`, `archangel_portrait.png` | Baş Melek nefes strip'i (kare 512×768) ve şeffaf diyalog büst portresi |
-| `assets/portraits/*.png` | Diyalog kutusu şeffaf chibi portreleri (`hero`, `child`, `cat`, `girl`, `teen`, `young`, `wife`) |
-| `assets/fonts/*.ttf` | SIL OFL 1.1 Türkçe tam destekli değişken fontlar (`Lora-Regular`, `Lora-Italic`, `Nunito-Regular`) |
-| `assets/shaders/*.gdshader` | Atmosfer ve efekt shader'ları (`vignette_grain`, `pulse_ring`, `water_reflect`) |
-| `assets/env/void_far.png`, `void_fragments.png` | Uzak boşluk katmanı · yol kenarı anı parçaları (kare 256×256) |
-| `assets/env/door_<anı>.png`, `echo_<nesne>.png` | Sembolik anı kapıları · koridor yankısı nesneleri |
-| `assets/memories/<anı>/bg.png` | Anı odası arka planı 1920×1080 |
-| `assets/memories/cat/bowl.png` · `letter/pieces.png` (kare 128×128), `letter.png` · `call/crowd.png` (kare 256×384), `phone.png` · `crash/car_crashed.png`, `truck_lights.png`, `wife_trapped.png` | Mini oyun nesneleri |
-
-Not: `assets/_probe/` görsel üretim testine ait, oyun kullanmıyor.
+| Alan | Geliştirici |
+| --- | --- |
+| **Kodlama** | Ali Osman Sönmezgül · Fatih Kaya |
+| **Senaryo** | Mehmet Aydın Güzel |
+| **Çizim** | Arda Berk Demiröz · Eda Zeynep Alaçam |

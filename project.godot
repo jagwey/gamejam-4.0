@@ -7,7 +7,7 @@ config_version=5
 
 config/name="Esinti"
 config/description="Kanatlarını tasarla, rüzgarı arkana al"
-config/version="3.6.1"
+config/version="3.6.3"
 run/main_scene="res://scenes/title.tscn"
 config/features=PackedStringArray("4.7")
 config/icon="res://assets/ui/icon.png"

@@ -3,8 +3,8 @@ extends CanvasLayer
 ## Six ink panels with Ken Burns pan/zoom + crossfades (~41 s), then the
 ## existing IntroEyes "gözler açılır" blink before the corridor unlocks.
 ## Each panel first looks for res://assets/panels/intro/0N.png (designer art);
-## if missing it is composed from canon assets (hero_spirit_*, hero_one_wing_cut,
-## hero_master_cut, wings_open, assets/fx/*) over a procedural void/fog backdrop.
+## if missing it is composed from canon assets (hero_spirit_*, ending_heaven_cut, assets/fx/*)
+## over a procedural void/fog backdrop.
 ## Tap Space / Enter / E / Click = next panel · hold Space / Enter / E / ESC = skip.
 
 signal finished
@@ -15,17 +15,24 @@ const PANEL_DIR := "res://assets/panels/intro/%02d.png"
 const SCREEN := Vector2(1920, 1080)
 const HOLD_TO_SKIP := 0.85
 
-## v3.6.2: team override (res://assets/art/wings_open.png) wins when present.
-const WingArt := preload("res://scripts/ui/wing_art.gd")
 const P_SPIRIT := "res://assets/art/hero_spirit_cut.png"
 const P_SAD := "res://assets/art/hero_spirit_sad.png"
 const P_SURPRISED := "res://assets/art/hero_spirit_surprised.png"
-const P_ONE_WING := "res://assets/art/hero_one_wing_cut.png"
-const P_MASTER := "res://assets/style/hero_master_cut.png"
+const P_HEAVEN_SIL := "res://assets/art/ending_heaven_cut.png"
 const P_GLOW := "res://assets/fx/glow_soft.png"
 const P_FEATHER := "res://assets/ui/feather_ash.png"
 const P_FEATHER_GOLD := "res://assets/ui/feather_gold.png"
 const P_MOTE := "res://assets/fx/breeze_particle.png"
+
+const SIL_GLOW_SHADER := """
+shader_type canvas_item;
+void fragment() {
+	vec4 c = texture(TEXTURE, UV) * COLOR;
+	float lum = max(c.r, max(c.g, c.b));
+	float body = smoothstep(0.45, 0.80, lum);
+	COLOR = vec4(c.rgb, c.a * body);
+}
+"""
 
 const PANELS := [
 	{"text": "Bir zamanlar her ruhun bir çift kanadı vardı.", "dur": 6.5,
@@ -44,18 +51,7 @@ const PANELS := [
 
 ## v3.5: the hero cut-outs end in a flat, cropped ghost tail; fade their bottom
 ## edge out with alpha so no hard white/cream box shows on dark panels.
-const HERO_ART := [P_SPIRIT, P_SAD, P_SURPRISED, P_ONE_WING, P_MASTER]
-const TAIL_FADE_SHADER := """
-shader_type canvas_item;
-uniform float fade_from = 0.76;
-uniform float fade_to = 0.96;
-void fragment() {
-	vec4 c = texture(TEXTURE, UV) * COLOR;
-	c.a *= 1.0 - smoothstep(fade_from, fade_to, UV.y);
-	COLOR = c;
-}
-"""
-var _tail_fade_shader: Shader
+var _sil_shader: Shader
 
 const VOID_SHADER := """
 shader_type canvas_item;
@@ -73,8 +69,11 @@ void fragment(){
 	vec3 col = tint * (0.35 + 0.9 * (1.0 - length(uv - vec2(0.5, 0.46)) * 1.2));
 	col += vec3(0.55, 0.52, 0.50) * fog * smoothstep(0.35, 0.95, f) * 0.55;
 	col += vec3(0.40, 0.38, 0.42) * fog * smoothstep(0.55, 1.0, f2) * 0.25;
-	vec2 g = floor(uv * vec2(260.0, 146.0));
-	float st = step(0.9975, h(g)) * (0.5 + 0.5 * sin(t * 1.7 + h(g + 3.0) * 30.0));
+	vec2 sg = uv * vec2(85.0, 48.0);
+	vec2 sc = floor(sg);
+	vec2 sf = fract(sg) - 0.5;
+	float sd = 1.0 - smoothstep(0.04, 0.14, length(sf));
+	float st = step(0.985, h(sc)) * sd * (0.5 + 0.5 * sin(t * 1.7 + h(sc + 3.0) * 30.0));
 	col += vec3(1.0, 0.95, 0.82) * st * (1.0 - fog * 0.7);
 	float vig = smoothstep(0.95, 0.25, length((uv - 0.5) * vec2(1.25, 1.0)));
 	COLOR = vec4(col * vig, 1.0);
@@ -422,47 +421,41 @@ func _img(path: String, center: Vector2, h: float, tint := Color.WHITE, additive
 	tr.position = center - tr.size * 0.5
 	tr.pivot_offset = tr.size * 0.5
 	tr.modulate = tint
-	if additive:
+	if path == P_HEAVEN_SIL:
+		if _sil_shader == null:
+			_sil_shader = Shader.new()
+			_sil_shader.code = SIL_GLOW_SHADER
+		var sm := ShaderMaterial.new()
+		sm.shader = _sil_shader
+		tr.material = sm
+	elif additive:
 		var m := CanvasItemMaterial.new()
 		m.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
 		tr.material = m
-	elif path in HERO_ART:
-		if _tail_fade_shader == null:
-			_tail_fade_shader = Shader.new()
-			_tail_fade_shader.code = TAIL_FADE_SHADER
-		var fm := ShaderMaterial.new()
-		fm.shader = _tail_fade_shader
-		tr.material = fm
 	_stage.add_child(tr)
 	return tr
 
 
-## v3.6.2: v3.6.1 wing group, same size/shape, only moved down so its roots sit on
-## the shoulder-blade line, drawn behind the hero. Team override wins when present.
-func _wings_behind(hero: TextureRect, tint: Color) -> TextureRect:
-	return WingArt.place_behind(hero, WingArt.HERO_SPIRIT_SHOULDER, 760.0, tint)
-
-
 func _compose_wings_whole() -> void:
-	_img(P_GLOW, Vector2(960, 470), 900, Color(1.0, 0.84, 0.50, 0.55), true)
-	var hero := _img(P_SPIRIT, Vector2(960, 520), 560)
-	var w := _wings_behind(hero, Color(1.0, 0.97, 0.90))
-	var tw := w.create_tween().set_loops(4)
-	tw.tween_property(w, "scale", Vector2(1.04, 0.98), 0.9).set_trans(Tween.TRANS_SINE)
-	tw.tween_property(w, "scale", Vector2.ONE, 0.9).set_trans(Tween.TRANS_SINE)
+	_img(P_GLOW, Vector2(960, 440), 900, Color(1.0, 0.84, 0.50, 0.50), true)
+	var sil := _img(P_HEAVEN_SIL, Vector2(960, 435), 500, Color(0.86, 0.96, 1.0, 0.95))
+	var tw := sil.create_tween().set_loops(4)
+	tw.tween_property(sil, "scale", Vector2(1.035, 1.015), 1.0).set_trans(Tween.TRANS_SINE)
+	tw.tween_property(sil, "scale", Vector2.ONE, 1.0).set_trans(Tween.TRANS_SINE)
 	_feathers.texture = _tex(P_FEATHER_GOLD)
 	_feathers.amount = 10
-	_feathers.color = Color(1.0, 0.92, 0.70, 0.5)
+	_feathers.color = Color(1.0, 0.92, 0.70, 0.55)
 
 
 func _compose_plucked() -> void:
-	_img(P_GLOW, Vector2(960, 470), 820, Color(0.85, 0.30, 0.22, 0.30), true)
-	var hero := _img(P_SAD, Vector2(960, 520), 560)
-	var w := _wings_behind(hero, Color(0.92, 0.86, 0.80, 1.0))
-	var tw := w.create_tween()
-	tw.tween_property(w, "modulate", Color(0.45, 0.36, 0.34, 0.18), 6.0).set_delay(0.6)
+	_img(P_GLOW, Vector2(960, 440), 820, Color(0.85, 0.30, 0.22, 0.30), true)
+	var lost_sil := _img(P_HEAVEN_SIL, Vector2(960, 430), 500, Color(0.82, 0.70, 0.68, 0.55))
+	var ltw := lost_sil.create_tween().set_parallel(true)
+	ltw.tween_property(lost_sil, "modulate:a", 0.0, 4.5).set_delay(0.4).set_trans(Tween.TRANS_SINE)
+	ltw.tween_property(lost_sil, "scale", Vector2(1.08, 0.95), 4.5).set_delay(0.4).set_trans(Tween.TRANS_SINE)
+	_img(P_SAD, Vector2(960, 455), 490)
 	_feathers.amount = 60
-	_feathers.gravity = Vector2(0, 40)
+	_feathers.gravity = Vector2(0, 42)
 	_feathers.color = Color(0.86, 0.80, 0.72, 0.85)
 
 
@@ -477,11 +470,11 @@ func _compose_fall() -> void:
 		var lt := ln.create_tween().set_loops()
 		ln.position.y = randf_range(0, 1080)
 		lt.tween_property(ln, "position:y", -400.0, randf_range(0.5, 0.9)).from(1100.0)
-	var hero := _img(P_ONE_WING, Vector2(960, 300), 520)
-	hero.rotation_degrees = -8.0
+	var hero := _img(P_SAD, Vector2(960, 315), 450)
+	hero.rotation_degrees = -7.0
 	var tw := hero.create_tween().set_parallel(true)
-	tw.tween_property(hero, "position:y", hero.position.y + 360.0, 7.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tw.tween_property(hero, "rotation_degrees", 26.0, 7.5).set_trans(Tween.TRANS_SINE)
+	tw.tween_property(hero, "position:y", hero.position.y + 185.0, 7.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_property(hero, "rotation_degrees", 22.0, 7.5).set_trans(Tween.TRANS_SINE)
 	# feathers rise past the falling spirit
 	_feathers.amount = 34
 	_feathers.gravity = Vector2(0, -160)
@@ -489,15 +482,15 @@ func _compose_fall() -> void:
 
 
 func _compose_limbo() -> void:
-	_img(P_GLOW, Vector2(960, 560), 520, Color(0.55, 0.58, 0.66, 0.20), true)
-	var hero := _img(P_SAD, Vector2(960, 560), 300, Color(0.62, 0.62, 0.68, 0.92))
+	_img(P_GLOW, Vector2(960, 470), 520, Color(0.55, 0.58, 0.66, 0.20), true)
+	var hero := _img(P_SAD, Vector2(960, 470), 340, Color(0.66, 0.66, 0.72, 0.94))
 	var tw := hero.create_tween().set_loops(4)
 	tw.tween_property(hero, "position:y", hero.position.y - 10.0, 0.85).set_trans(Tween.TRANS_SINE)
 	tw.tween_property(hero, "position:y", hero.position.y, 0.85).set_trans(Tween.TRANS_SINE)
 	# the empty name plate: ink strokes that never become letters
 	var plate := Label.new()
 	plate.text = "_ _ _ _ _"
-	plate.position = Vector2(760, 740)
+	plate.position = Vector2(760, 685)
 	plate.size = Vector2(400, 60)
 	plate.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	plate.add_theme_font_override("font", UI.serif_italic())
@@ -513,9 +506,9 @@ func _compose_limbo() -> void:
 
 
 func _compose_esinti() -> void:
-	_img(P_GLOW, Vector2(1380, 360), 700, Color(1.0, 0.88, 0.52, 0.45), true)
-	_img(P_SURPRISED, Vector2(720, 560), 520)
-	_make_beam(Vector2(2050, 180), Vector2(760, 470))
+	_img(P_GLOW, Vector2(1380, 350), 700, Color(1.0, 0.88, 0.52, 0.45), true)
+	_img(P_SURPRISED, Vector2(720, 480), 500)
+	_make_beam(Vector2(2050, 180), Vector2(760, 440))
 	_feathers.texture = _tex(P_MOTE)
 	_feathers.amount = 22
 	_feathers.gravity = Vector2(-30, 0)
@@ -523,14 +516,11 @@ func _compose_esinti() -> void:
 
 
 func _compose_redesign() -> void:
-	_img(P_GLOW, Vector2(960, 470), 1000, Color(1.0, 0.86, 0.50, 0.50), true)
-	# v3.6.2: no blurry additive ghost wing behind the team's drawing. Only a real
-	# team wing drawing (override path) may appear here, fading in properly.
-	_make_beam(Vector2(-120, 900), Vector2(760, 560), 0.9)
-	var hero := _img(P_MASTER, Vector2(960, 560), 600)
-	if WingArt.has_open():
-		var wo := WingArt.place_behind(hero, WingArt.HERO_MASTER_SHOULDER, 760.0, Color(1, 1, 1, 0.0))
-		wo.create_tween().tween_property(wo, "modulate:a", 1.0, 3.0).set_delay(1.2)
+	_img(P_GLOW, Vector2(960, 455), 1000, Color(1.0, 0.86, 0.50, 0.48), true)
+	var echo := _img(P_HEAVEN_SIL, Vector2(960, 445), 530, Color(0.76, 0.94, 1.0, 0.0))
+	echo.create_tween().tween_property(echo, "modulate:a", 0.46, 3.0).set_delay(1.0).set_trans(Tween.TRANS_SINE)
+	_make_beam(Vector2(-120, 880), Vector2(780, 500), 0.9)
+	_img(P_SPIRIT, Vector2(960, 465), 505)
 	_feathers.texture = _tex(P_FEATHER_GOLD)
 	_feathers.amount = 16
 	_feathers.gravity = Vector2(0, -26)
@@ -588,7 +578,8 @@ func _update_beams() -> void:
 			var u := float(j) / float(n - 1)
 			var base := _beam_origin + dir * u
 			# a lazy swirl that curls around the spirit near the end
-			var wave := sin(u * 7.5 - _t * 2.6 + float(k) * 0.7) * 70.0 * (0.4 + u)
-			var curl := Vector2(cos(_t * 1.8 + u * 9.0), sin(_t * 1.8 + u * 9.0)) * 90.0 * smoothstep(0.7, 1.0, u)
+			var wave := sin(u * 6.5 - _t * 2.4 + float(k) * 0.7) * 58.0 * (0.35 + u * 0.65)
+			var swirl := smoothstep(0.55, 1.0, u)
+			var curl := Vector2(sin(_t * 1.9 + u * 5.5) * 42.0, -sin(u * PI) * 28.0) * swirl
 			pts.append(base + nrm * wave + curl)
 		ln.points = pts
