@@ -432,6 +432,7 @@ func ask_choice(question: String, options: Array, speaker: String = "", time_lim
 	_choice_panel_tween = create_tween()
 	_choice_panel_tween.tween_property(_choice_panel, "modulate:a", 1.0, 0.16).set_trans(Tween.TRANS_SINE)
 	_choice_buttons[0].grab_focus.call_deferred()
+	Audio.set_music_duck(true, 0.45)
 	var chosen: int = await choice_made
 	return chosen
 
@@ -468,6 +469,7 @@ func pick_choice(index: int) -> void:
 	_choice_panel.visible = false
 	_box.visible = false
 	_reset_player_mood()
+	Audio.set_music_duck(false, 0.45)
 	Audio.play_sfx("ui_select", -6.0)
 	# finished first: a line played right after the choice (await ask_choice → play) must not
 	# be "finished" by this choice's own signal (v3.6.1 fix: the save shout overlapped the minigame).
@@ -511,6 +513,7 @@ func hard_reset() -> void:
 	_box.visible = false
 	_lines = PackedStringArray()
 	_index = -1
+	Audio.set_music_duck(false, 0.2)
 
 
 ## Key-mapped choices are read here, before the GUI: otherwise the focused option button would

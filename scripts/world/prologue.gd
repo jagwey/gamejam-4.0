@@ -15,8 +15,8 @@ const PANEL_DIR := "res://assets/panels/intro/%02d.png"
 const SCREEN := Vector2(1920, 1080)
 const HOLD_TO_SKIP := 0.85
 
-const P_WINGS := "res://assets/player/wings_open.png"
-const WINGS_OPEN_FRAME := Rect2(2304, 0, 768, 512)
+## v3.6.2: team override (res://assets/art/wings_open.png) wins when present.
+const WingArt := preload("res://scripts/ui/wing_art.gd")
 const P_SPIRIT := "res://assets/art/hero_spirit_cut.png"
 const P_SAD := "res://assets/art/hero_spirit_sad.png"
 const P_SURPRISED := "res://assets/art/hero_spirit_surprised.png"
@@ -243,6 +243,7 @@ func play(_intro_eyes: CanvasLayer = null) -> void:
 	_fade.modulate.a = 1.0
 	_skip_req = false
 	_hold = 0.0
+	Audio.play_music("prologue", 1.1)
 	Audio.play_ambience("wind_loop", 1.2)
 
 	for i in PANELS.size():
@@ -259,6 +260,7 @@ func play(_intro_eyes: CanvasLayer = null) -> void:
 		await _wait_tween(fout)
 
 	# hand over to the existing "eyes open" blink, then the corridor
+	Audio.stop_music(1.1)
 	_fade.modulate.a = 1.0
 	_skip_bar.modulate.a = 0.0
 	if _kb:
@@ -435,13 +437,19 @@ func _img(path: String, center: Vector2, h: float, tint := Color.WHITE, additive
 	return tr
 
 
+## v3.6.2: v3.6.1 wing group, same size/shape, only moved down so its roots sit on
+## the shoulder-blade line, drawn behind the hero. Team override wins when present.
+func _wings_behind(hero: TextureRect, tint: Color) -> TextureRect:
+	return WingArt.place_behind(hero, WingArt.HERO_SPIRIT_SHOULDER, 760.0, tint)
+
+
 func _compose_wings_whole() -> void:
 	_img(P_GLOW, Vector2(960, 470), 900, Color(1.0, 0.84, 0.50, 0.55), true)
-	var w := _img(P_WINGS, Vector2(960, 400), 760, Color(1.0, 0.97, 0.90), false, WINGS_OPEN_FRAME)
+	var hero := _img(P_SPIRIT, Vector2(960, 520), 560)
+	var w := _wings_behind(hero, Color(1.0, 0.97, 0.90))
 	var tw := w.create_tween().set_loops(4)
 	tw.tween_property(w, "scale", Vector2(1.04, 0.98), 0.9).set_trans(Tween.TRANS_SINE)
 	tw.tween_property(w, "scale", Vector2.ONE, 0.9).set_trans(Tween.TRANS_SINE)
-	_img(P_SPIRIT, Vector2(960, 520), 560)
 	_feathers.texture = _tex(P_FEATHER_GOLD)
 	_feathers.amount = 10
 	_feathers.color = Color(1.0, 0.92, 0.70, 0.5)
@@ -449,10 +457,10 @@ func _compose_wings_whole() -> void:
 
 func _compose_plucked() -> void:
 	_img(P_GLOW, Vector2(960, 470), 820, Color(0.85, 0.30, 0.22, 0.30), true)
-	var w := _img(P_WINGS, Vector2(960, 400), 760, Color(0.92, 0.86, 0.80, 1.0), false, WINGS_OPEN_FRAME)
+	var hero := _img(P_SAD, Vector2(960, 520), 560)
+	var w := _wings_behind(hero, Color(0.92, 0.86, 0.80, 1.0))
 	var tw := w.create_tween()
 	tw.tween_property(w, "modulate", Color(0.45, 0.36, 0.34, 0.18), 6.0).set_delay(0.6)
-	_img(P_SAD, Vector2(960, 520), 560)
 	_feathers.amount = 60
 	_feathers.gravity = Vector2(0, 40)
 	_feathers.color = Color(0.86, 0.80, 0.72, 0.85)
@@ -516,10 +524,13 @@ func _compose_esinti() -> void:
 
 func _compose_redesign() -> void:
 	_img(P_GLOW, Vector2(960, 470), 1000, Color(1.0, 0.86, 0.50, 0.50), true)
-	var ghost := _img(P_WINGS, Vector2(960, 400), 760, Color(1.0, 0.94, 0.75, 0.0), true, WINGS_OPEN_FRAME)
-	ghost.create_tween().tween_property(ghost, "modulate:a", 0.38, 4.0).set_delay(1.2)
+	# v3.6.2: no blurry additive ghost wing behind the team's drawing. Only a real
+	# team wing drawing (override path) may appear here, fading in properly.
 	_make_beam(Vector2(-120, 900), Vector2(760, 560), 0.9)
-	_img(P_MASTER, Vector2(960, 560), 600)
+	var hero := _img(P_MASTER, Vector2(960, 560), 600)
+	if WingArt.has_open():
+		var wo := WingArt.place_behind(hero, WingArt.HERO_MASTER_SHOULDER, 760.0, Color(1, 1, 1, 0.0))
+		wo.create_tween().tween_property(wo, "modulate:a", 1.0, 3.0).set_delay(1.2)
 	_feathers.texture = _tex(P_FEATHER_GOLD)
 	_feathers.amount = 16
 	_feathers.gravity = Vector2(0, -26)

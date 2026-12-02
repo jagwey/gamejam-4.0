@@ -643,9 +643,17 @@ func attach_heaven_wings() -> void:
 		return
 	if wings_root:
 		wings_root.visible = false  # the broken wings give way to the full pair
+	# v3.6.2: the team's own wing drawing (res://assets/art/wings_open.png) wins when present.
 	var w_path := "res://assets/player/wings_open.png"
+	var w_frame := Vector2(768, 512)
+	var team_open := "res://assets/art/wings_open.png"
+	if ResourceLoader.exists(team_open):
+		w_path = team_open
+		var tt := load(team_open) as Texture2D
+		if tt:
+			w_frame = Vector2(tt.get_width(), tt.get_height())
 	if ResourceLoader.exists(w_path):
-		_wings_node = MatLib3D.make_sprite3d(w_path, Vector2(768, 512), 2.8, 5.0, false, false)
+		_wings_node = MatLib3D.make_sprite3d(w_path, w_frame, 2.8, 5.0, false, false)
 		_wings_node.name = "Wings"
 		_wings_node.position = Vector3(0.0, 0.75, -0.25)
 		add_child(_wings_node)

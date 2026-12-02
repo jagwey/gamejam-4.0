@@ -8,7 +8,6 @@ const UI := preload("res://scripts/ui/ui_theme.gd")
 const DURATION := 20.0
 const ENTRIES := [
 	["E S İ N T İ", 92, &"title"],
-	["GameJam 4.0", 34, &"sub"],
 	["", 34, &"space"],
 	["—  Kodlama  —", 26, &"role"],
 	["Ali Osman Sönmezgül", 42, &"name"],
@@ -19,7 +18,7 @@ const ENTRIES := [
 	["", 18, &"space"],
 	["—  Çizim  —", 26, &"role"],
 	["Arda Berk Demiröz", 42, &"name"],
-	["Zeynep Eda", 42, &"name"],
+	["Eda Zeynep Alaçam", 42, &"name"],
 	["", 38, &"space"],
 	["Oynadığın için teşekkürler.", 38, &"quote"],
 	["Her seçim bir hüzme bıraktı.", 30, &"sub"],

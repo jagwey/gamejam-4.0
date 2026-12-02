@@ -289,8 +289,33 @@ func _run() -> void:
 		"res://assets/cinematics/crash_1.png",
 		"res://assets/cinematics/crash_2.png",
 		"res://assets/cinematics/crash_3.png",
+		"res://assets/audio/music/prologue.ogg",
+		"res://assets/audio/music/heaven_rise.ogg",
+		"res://assets/audio/music/hell_drag.ogg",
+		"res://assets/audio/music/threat_pulse.ogg",
+		"res://assets/audio/sfx/light_swell.ogg",
+		"res://assets/audio/sfx/heaven_shimmer.ogg",
+		"res://assets/audio/sfx/rope_snap_hook.ogg",
+		"res://assets/audio/sfx/rope_tension.ogg",
+		"res://assets/audio/sfx/drag_down.ogg",
+		"res://assets/audio/sfx/heavy_impact_dark.ogg",
 	]:
 		_check(ResourceLoader.exists(req), "assets: exists %s" % req.get_file())
+
+	# ---- Dynamic audio engine & ending music mapping checks
+	var audio := root.get_node("Audio")
+	audio.set_tension(0.8, 0.05)
+	await _frames(3)
+	_check(audio._tension_target > 0.7, "audio: set_tension raises tension target")
+	audio.set_tension(0.0, 0.05)
+	await _frames(4)
+	_check(audio._tension_target <= 0.01, "audio: set_tension clears cleanly")
+	audio.set_music_duck(true, 0.05)
+	await _frames(3)
+	_check(audio._music_ducked == true, "audio: set_music_duck enables ducking")
+	audio.set_music_duck(false, 0.05)
+	await _frames(3)
+	_check(audio._music_ducked == false, "audio: set_music_duck restores gain")
 
 	# ---- Undertale Title Screen + Settings Modal
 	var title: Node = load("res://scenes/title.tscn").instantiate()
@@ -320,6 +345,7 @@ func _run() -> void:
 	_check(main.prologue.PANELS.size() == 6, "prologue: 6 opening panels")
 	_check(main.player.wings_root != null and main.player.wings_root.get_child_count() == 2, "wings: broken wing pair on the hero")
 	_check(main.player._wing_stage == 0, "wings: stage 0 before any memory")
+	_check(main.ending.MUSIC[&"heaven"] == "heaven_rise" and main.ending.MUSIC[&"hell"] == "hell_drag", "ending: uses heaven_rise & hell_drag cues")
 
 	var guard := 0
 	while not intro_done[0] and guard < 1500:
@@ -657,7 +683,18 @@ func _end_and_check(main: Node, expected: StringName, check_team: bool) -> void:
 	_check(ending.kind == expected, "ending kind == %s (got %s)" % [expected, ending.kind])
 	_check(ending.quote_text() == ending.QUOTES[expected], "%s: quote shown cleanly" % expected)
 	_check(ending.restart_visible(), "%s: [R] / [M] prompt shown" % expected)
+	if expected == &"heaven":
+		_check(ending.heaven_flash_done, "heaven: white flash played")
+		_check(ending.heaven_wings_open, "heaven: team silhouette appeared (source: %s)" % ending.wing_source)
+		_check(ending.wing_source == "heaven_master", "heaven: canon heaven_master silhouette, no hero+wings composite")
+		_check(ending.heaven_orbs_rose, "heaven: yellow orbs rose into the esinti")
+		_check(ending.QUOTES[&"heaven"].begins_with("Önemli olan günahlarınız değil"), "heaven: new quote text")
+	elif expected == &"hell":
+		_check(ending.hell_wisps_merged, "hell: black wisps merged")
+		_check(ending.hell_rope_pulled, "hell: rope pulled the soul down")
+	if check_team:
+		_check(not names.has("GameJam 4.0"), "credits: no GameJam 4.0 line under the title")
 	if check_team:
 		_check(saw_credits, "credits: rolled")
-		for member in ["Ali Osman Sönmezgül", "Fatih Kaya", "Mehmet Aydın Güzel", "Arda Berk Demiröz", "Zeynep Eda"]:
+		for member in ["Ali Osman Sönmezgül", "Fatih Kaya", "Mehmet Aydın Güzel", "Arda Berk Demiröz", "Eda Zeynep Alaçam"]:
 			_check(names.has(member), "credits: includes %s" % member)

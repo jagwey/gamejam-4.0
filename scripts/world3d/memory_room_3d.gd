@@ -47,8 +47,8 @@ const ROOM_ACTOR_POS := {
 	&"crash": {
 		"man": Vector3(-0.95, 0.0, -0.10),
 		"car": Vector3(2.15, 0.0, -0.45),
-		"wife": Vector3(2.05, 0.35, -0.25),
-		"redeemed_wife": Vector3(-3.20, 0.0, -0.15),
+		"wife": Vector3(2.15, 0.0, -0.40),
+		"redeemed_wife": Vector3(0.05, 0.0, -0.30),
 	},
 }
 
@@ -205,6 +205,8 @@ func teardown() -> void:
 		_room_root.queue_free()
 	_room_root = null
 	Audio.set_music_muffled(false, 0.25)
+	Audio.set_music_duck(false, 0.2)
+	Audio.set_tension(0.0, 0.2)
 
 
 # ------------------------------------------------------------------ Seamless 2.5D Enclosure
@@ -834,9 +836,12 @@ func _set_actor(actor_name: String, cfg, stage_prefix: String = "") -> void:
 	node.position = world_pos
 	_room_root.add_child(node)
 	_actors[actor_name] = node
+	var lbl_h := h_m
+	if active_id == &"crash" and actor_name == "wife" and stage_prefix == "":
+		lbl_h = _seat_wife_in_car(node, fsize)
 
 	var lbl := Label3D.new()
-	lbl.position = Vector3(0, h_m + 0.45, 0)
+	lbl.position = Vector3(0, lbl_h + 0.45, 0)
 	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	lbl.pixel_size = 0.0044
 	lbl.font_size = 30
@@ -847,6 +852,44 @@ func _set_actor(actor_name: String, cfg, stage_prefix: String = "") -> void:
 	lbl.render_priority = 10
 	node.add_child(lbl)
 	_speech_lbls[actor_name] = lbl
+
+
+## v3.6.2: the trapped wife sits INSIDE the crashed car, behind the front side
+## window. Team sprite untouched: only a region crop (head + shoulders, above the
+## window line), a billboard-space offset onto the car's window and a glass tint.
+## Returns the visible top height (m) for the speech label.
+const CAR_WINDOW_PX := Vector2(322.0, 232.0)	# bottom-centre of the front side window in car frame px
+const WIFE_CROP_PX := 124.0					# rows of the 256-px wife frame kept (head + shoulders)
+
+func _seat_wife_in_car(node: Node3D, fsize: Vector2) -> float:
+	var spr := node.get_node_or_null("Sprite3D") as Sprite3D
+	var car: Node3D = _actors.get("car")
+	if spr == null or spr.texture == null or car == null or not is_instance_valid(car):
+		return 0.65
+	var car_spr := car.get_node_or_null("Sprite3D") as Sprite3D
+	if car_spr == null:
+		return 0.65
+	for ch in node.get_children():
+		if ch != spr:
+			ch.visible = false	# no contact shadow on the road for a seated passenger
+	var cps := car_spr.pixel_size
+	var car_frame_h := float(car_spr.texture.get_height())
+	var car_frame_w := float(car_spr.texture.get_width()) / float(maxi(1, car_spr.hframes))
+	# window bottom-centre relative to the car node, in metres (billboard plane)
+	var wx := (CAR_WINDOW_PX.x - car_frame_w * 0.5) * cps
+	var wy := (car_spr.offset.y + car_frame_h * 0.5 - CAR_WINDOW_PX.y) * cps
+	var crop := minf(WIFE_CROP_PX, fsize.y)
+	spr.region_enabled = true
+	spr.region_rect = Rect2(0.0, 0.0, fsize.x * float(spr.hframes), crop)
+	var wps := spr.pixel_size
+	spr.offset = Vector2(wx / wps, wy / wps + crop * 0.5)
+	# behind the glass: cooler, slightly dimmer
+	spr.modulate = Color(0.80, 0.82, 0.92, 0.92)
+	spr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# same billboard plane as the car, nudged a hair toward the camera so the glass shows her
+	node.position = car.position + Vector3(0.0, 0.0, 0.06)
+	node.set_meta("in_car", true)
+	return wy + crop * wps
 
 
 func _apply_stage(which: String, cfg: Dictionary) -> void:
@@ -1057,6 +1100,7 @@ func trigger_focal(force_pick: int = -1) -> void:
 		if selfish:
 			await _play_selfish_card()
 		else:
+			Audio.set_music_muffled(true, 0.6)
 			await _play_outcome_lines(data.fail_lines, true)
 
 	Audio.play_sfx("wisp_chime" if redeemed else "black_wisp", -6.0)
@@ -1101,6 +1145,10 @@ func _play_selfish_card() -> void:
 	sub.modulate.a = 0.0
 	selfish_layer.add_child(sub)
 	selfish_shown = true
+	Audio.stop_music(0.18)
+	Audio.set_tension(0.0, 0.15)
+	Audio.play_sfx("heavy_impact_dark", -2.0)
+	Audio.play_sfx("flatline", -13.0)
 	Audio.play_sfx("black_wisp", -2.0, 0.8)
 	var tw := create_tween()
 	tw.tween_property(bg, "color:a", 0.94, 0.6)
@@ -1512,6 +1560,9 @@ func _on_mg_interact() -> void:
 				_mg_hint.text = "[E] ile kapıyı zorla (%d / 5)" % mg_force_pulls
 				if mg_force_pulls >= 5:
 					mg_carrying = true
+					var seated: Node3D = _actors.get("wife")
+					if seated and is_instance_valid(seated) and seated.has_meta("in_car"):
+						seated.visible = false	# pulled out of the car; she stands beside it on redeem
 					player.speed_mult = 0.45
 					var safe_mk := MatLib3D.make_sparkle_marker("BURAYA TAŞI (Yol Kenarı)", Color(0.55, 0.95, 0.65))
 					safe_mk.position = (mg_road_pos - STAGE_ORIGIN) + Vector3(0, 1.4, 0)

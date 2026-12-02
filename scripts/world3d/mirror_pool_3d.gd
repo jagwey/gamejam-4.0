@@ -103,6 +103,7 @@ func tick_player(player: Node3D) -> void:
 	_update_reflection(near)
 	if near and not triggered and not Dialog.is_open:
 		triggered = true
+		Audio.play_music("emptiness", 2.0)
 		Audio.play_sfx("wisp_chime" if GameState.yellow_count >= GameState.black_count else "whisper", -8.0)
 		Dialog.play(PackedStringArray(["Suda beliren bu suret... attığım her adımın toplamı mı?"]), "Ruh")
 

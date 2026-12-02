@@ -65,6 +65,7 @@ var _dying := false
 var deaths := 0
 var _gate_hint_cd := 0.0
 var _gate_hint_t := 0.0
+var _tension_level := 0.0
 
 
 func _ready() -> void:
@@ -328,6 +329,8 @@ func _process(delta: float) -> void:
 			var want_sc := 1.48 if player.overhead_active else 1.0
 			orb.scale = orb.scale.lerp(Vector3.ONE * want_sc, delta * 6.0)
 
+	_update_music_tension()
+
 	if _dying or _ended or room.is_active or _entering_door or prologue.is_playing or (intro_cinematic and intro_cinematic.is_playing):
 		return
 
@@ -335,6 +338,9 @@ func _process(delta: float) -> void:
 
 	if player.global_position.z <= END_Z:
 		_ended = true
+		_tension_level = 0.0
+		Audio.set_tension(0.0, 0.35)
+		Audio.set_music_duck(false, 0.2)
 		if hud:
 			hud.set_objective("")
 		ending.play(player)
@@ -516,6 +522,23 @@ func _update_esinti_goal() -> void:
 	player.camera_focus = corridor.angel_pos if (not corridor.angel_talked and not (room and room.is_active)) else Vector3.INF
 
 
+func _update_music_tension() -> void:
+	var want := 0.0
+	if not _dying and not _ended and not _entering_door and not prologue.is_playing \
+			and not (intro_cinematic and intro_cinematic.is_playing) \
+			and not Dialog.is_open and not PauseMenu.is_open:
+		if room != null and room.is_active:
+			if room.in_minigame and room.active_mg_kind == &"call" and player and not player.is_locked():
+				want = 0.85
+		elif player and not player.is_locked():
+			var g_count := get_tree().get_nodes_in_group("ghosts").size()
+			if g_count > 0:
+				want = clampf(0.55 + float(g_count) * 0.15, 0.65, 1.0)
+	if not is_equal_approx(want, _tension_level):
+		_tension_level = want
+		Audio.set_tension(want, 0.85 if want > 0.0 else 1.1)
+
+
 ## Opens a 3D door with 4-beat peek choreography, plays MemoryIntroCinematic, and loads the 2.5D Memory Room.
 func open_door(door: MemoryDoor3D) -> void:
 	if _entering_door or door.resolved:
@@ -529,10 +552,17 @@ func open_door(door: MemoryDoor3D) -> void:
 
 	corridor.visible = false
 	Audio.stop_ambience(0.6)
+	var cfg := Stages.get_stage(door.memory_id)
+	_tension_level = 0.0
+	Audio.set_tension(0.0, 0.4)
+	var intro_music := String(cfg.get("music", ""))
+	if intro_music != "":
+		Audio.play_music(intro_music, 1.3)
+	if door.memory_id == &"call":
+		Audio.set_music_muffled(true, 0.5)
 	if intro_cinematic:
 		await intro_cinematic.play_memory_intro(door.memory_id)
 
-	var cfg := Stages.get_stage(door.memory_id)
 	await room.enter_room(door.memory_id, door.data, cfg, player)
 	player.snap_camera()
 	_sync_sprite_billboards(player.overhead_active)

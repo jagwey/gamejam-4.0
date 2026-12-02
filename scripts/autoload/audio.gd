@@ -10,16 +10,23 @@ const SFX_VOICES := 10
 const SETTINGS_PATH := "user://settings.cfg"
 
 var _music: AudioStreamPlayer
+var _tension: AudioStreamPlayer
 var _ambience: AudioStreamPlayer
 var _voice_blip: AudioStreamPlayer
 var _sfx: Array[AudioStreamPlayer] = []
 var _cache := {}
 var _music_name := ""
+var _music_loop := true
 var _ambience_name := ""
 var _music_tween: Tween
+var _tension_tween: Tween
+var _tension_target := 0.0
 var _ambience_tween: Tween
 var _muffle_tween: Tween
+var _duck_tween: Tween
+var _music_ducked := false
 var _lowpass: AudioEffectLowPassFilter
+var _duck_fx: AudioEffectAmplify
 var _saved_volumes := {
 	&"Master": 0.9,
 	&"Music": 0.75,
@@ -42,10 +49,15 @@ func _ready() -> void:
 		_lowpass.cutoff_hz = 20000.0
 		_lowpass.resonance = 0.5
 		AudioServer.add_bus_effect(music_idx, _lowpass)
+		_duck_fx = AudioEffectAmplify.new()
+		_duck_fx.volume_db = 0.0
+		AudioServer.add_bus_effect(music_idx, _duck_fx)
 	_music = _make_player(&"Music")
+	_tension = _make_player(&"Music")
 	_ambience = _make_player(&"Ambience")
 	_voice_blip = _make_player(&"SFX")
-	_music.finished.connect(_music.play)
+	_music.finished.connect(_on_music_finished)
+	_tension.finished.connect(_on_tension_finished)
 	_ambience.finished.connect(_ambience.play)
 	for i in SFX_VOICES:
 		_sfx.append(_make_player(&"SFX"))
@@ -99,13 +111,24 @@ func play_voice_blip(pitch: float = 1.0) -> void:
 	_voice_blip.play()
 
 
-func play_music(track: String, fade: float = 1.5) -> void:
-	if track == _music_name:
+func _on_music_finished() -> void:
+	if _music_loop and _music.stream != null:
+		_music.play()
+
+
+func _on_tension_finished() -> void:
+	if _tension_target > 0.01 and _tension.stream != null:
+		_tension.play()
+
+
+func play_music(track: String, fade: float = 1.5, loop: bool = true) -> void:
+	if track == _music_name and loop == _music_loop and (_music.playing or _music_tween != null):
 		return
 	_music_name = track
+	_music_loop = loop
 	if _music_tween:
 		_music_tween.kill()
-	_music_tween = await _swap(_music, "music", track, fade, true)
+	_music_tween = await _swap(_music, "music", track, fade, true, loop)
 
 
 func play_ambience(track: String, fade: float = 1.5) -> void:
@@ -119,12 +142,13 @@ func play_ambience(track: String, fade: float = 1.5) -> void:
 
 
 func stop_music(fade: float = 1.5) -> void:
+	set_tension(0.0, minf(fade, 0.6))
 	if _music_name == "" and not _music.playing:
 		return
 	_music_name = ""
 	if _music_tween:
 		_music_tween.kill()
-	_music_tween = await _swap(_music, "music", "", fade, true)
+	_music_tween = await _swap(_music, "music", "", fade, true, _music_loop)
 
 
 func stop_ambience(fade: float = 1.5) -> void:
@@ -145,6 +169,49 @@ func set_music_muffled(muffled: bool, duration: float = 0.8) -> void:
 	_muffle_tween = create_tween()
 	_muffle_tween.tween_property(_lowpass, "cutoff_hz", target, maxf(0.05, duration)) \
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+
+func set_music_duck(ducked: bool, duration: float = 0.45) -> void:
+	if _duck_fx == null or ducked == _music_ducked:
+		return
+	_music_ducked = ducked
+	if _duck_tween:
+		_duck_tween.kill()
+	var target := -4.5 if ducked else 0.0
+	_duck_tween = create_tween()
+	_duck_tween.tween_property(_duck_fx, "volume_db", target, maxf(0.05, duration)) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+
+func set_tension(level: float, fade: float = 0.9) -> void:
+	var clamped := clampf(level, 0.0, 1.0)
+	if is_equal_approx(clamped, _tension_target) and (clamped <= 0.01 or _tension.playing):
+		return
+	_tension_target = clamped
+	if _tension_tween:
+		_tension_tween.kill()
+	if clamped <= 0.01:
+		if not _tension.playing:
+			return
+		_tension_tween = create_tween()
+		_tension_tween.tween_property(_tension, "volume_db", -40.0, maxf(0.05, fade)).set_trans(Tween.TRANS_SINE)
+		_tension_tween.tween_callback(func():
+			if _tension_target <= 0.01:
+				_tension.stop())
+		return
+	var stream := find_stream("music", "threat_pulse")
+	if stream == null:
+		return
+	if "loop" in stream:
+		stream.set("loop", true)
+	if _tension.stream != stream:
+		_tension.stream = stream
+	if not _tension.playing:
+		_tension.volume_db = -40.0
+		_tension.play()
+	var target_db := lerpf(-22.0, -9.5, clamped)
+	_tension_tween = create_tween()
+	_tension_tween.tween_property(_tension, "volume_db", target_db, maxf(0.05, fade)).set_trans(Tween.TRANS_SINE)
 
 
 func set_bus_linear(bus: StringName, value: float) -> void:
@@ -189,7 +256,7 @@ func load_settings() -> void:
 			set_bus_linear(b, float(_saved_volumes.get(b, 0.85)))
 
 
-func _swap(player: AudioStreamPlayer, folder: String, track: String, fade: float, is_music: bool) -> Tween:
+func _swap(player: AudioStreamPlayer, folder: String, track: String, fade: float, is_music: bool, loop_flag: bool = true) -> Tween:
 	var stream: AudioStream = find_stream(folder, track) if track != "" else null
 	if player.playing:
 		var tw_out := create_tween()
@@ -199,13 +266,13 @@ func _swap(player: AudioStreamPlayer, folder: String, track: String, fade: float
 			_ambience_tween = tw_out
 		tw_out.tween_property(player, "volume_db", -40.0, maxf(0.05, fade))
 		await tw_out.finished
-		if (is_music and _music_name != track) or (not is_music and _ambience_name != track):
+		if (is_music and (_music_name != track or _music_loop != loop_flag)) or (not is_music and _ambience_name != track):
 			return null
 		player.stop()
 	if stream == null:
 		return null
 	if "loop" in stream:
-		stream.set("loop", true)
+		stream.set("loop", loop_flag)
 	player.stream = stream
 	player.volume_db = -40.0
 	player.play()

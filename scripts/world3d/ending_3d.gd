@@ -10,7 +10,7 @@ signal finished(kind: StringName)
 
 const UI := preload("res://scripts/ui/ui_theme.gd")
 const CreditsScript := preload("res://scripts/ui/credits.gd")
-const MUSIC := {&"heaven": "heaven", &"hell": "hell", &"void": "emptiness"}
+const MUSIC := {&"heaven": "heaven_rise", &"hell": "hell_drag", &"void": "emptiness"}
 const ART_PATHS := {
 	&"heaven": "res://assets/art/ending_heaven.png",
 	&"hell": "res://assets/art/ending_hell.png",
@@ -24,7 +24,7 @@ const HEADLINES := {
 const HELL_BURN_STRIP := "res://assets/art/hero_hell_burn_strip.png"
 const HELL_BURN_FRAMES := 6
 const QUOTES := {
-	&"heaven": "Önemli olan günahların değil; onlardan vazgeçip doğru yolu bulabilmektir.",
+	&"heaven": "Önemli olan günahlarınız değil, o günahlarınızdan vazgeçip doğru yolu bulmaktır.",
 	&"hell": "Vazgeçmediğin her günah, seni aşağı çeken bir düğüm oldu.",
 	&"void": "Ne yükselecek kadar hafif, ne düşecek kadar ağır...",
 }
@@ -53,6 +53,53 @@ var _quote: Label
 var _restart: Label
 var _epilogue_layer: CanvasLayer
 var _epilogue_bg: ColorRect
+
+## v3.6.2 staged endings (2D, team art): heaven = white flash -> wings open ->
+## yellow orbs become the esinti -> heaven; hell = black wisps merge into a rope
+## that reaches up and drags the soul down. The flags are read by smoke/capture.
+const WingArt := preload("res://scripts/ui/wing_art.gd")
+const HERO_ART := "res://assets/style/hero_master_cut.png"
+const HEAVEN_ART := "res://assets/art/ending_heaven_cut.png"	# cut whole from assets/style/heaven_master.jpg
+const HEAVEN_BG := Color(0.137, 0.137, 0.137)	# the drawing's own dark grey (35,35,35)
+const HEAVEN_CENTER := Vector2(960, 610)
+const HEAVEN_H := 600.0
+const GLOW_TEX := "res://assets/fx/glow_soft.png"
+const ORB_TEX := "res://assets/fx/wisp_yellow.png"
+const BLACK_WISP_TEX := "res://assets/fx/wisp_black.png"
+var heaven_flash_done := false
+var heaven_wings_open := false
+var heaven_orbs_rose := false
+var hell_wisps_merged := false
+var hell_rope_pulled := false
+var mirror_sheen_active := false
+## "team" when res://assets/art/wings_open.png is used, else "game" (in-game wing strip)
+var wing_source := ""
+var stage_phase := ""
+
+var _stage: Control
+var _stage_bg: TextureRect
+var _stage_glow: TextureRect
+var _stage_hero: TextureRect
+var _stage_wings: TextureRect
+var _stage_fx: Control
+var _hero_pulse: TextureRect
+var _rope_grow := 0.0
+var _rope_taut := 0.0
+var _rope_merge := 0.0
+var _rope_hook := 0.0
+var _rope_vib := 0.0
+var _beams: Array = []
+var _sky_light := 0.0
+var _ray_amt := 0.0
+var _orb_amt := 0.0
+var _rays: Array = []
+var _orbs: Array = []
+var _fogs: Array = []
+var _redraw: Array = []
+var _bokeh_disc: Texture2D
+var _bokeh_soft: Texture2D
+var _sheen: Control
+var _sheen_x := -0.3
 
 var _hell_tex: Texture2D
 var _hell_atlas: AtlasTexture
@@ -171,6 +218,15 @@ func _build_ui() -> void:
 
 func _process(delta: float) -> void:
 	_hell_t += delta
+	if _stage_fx and is_instance_valid(_stage_fx):
+		_stage_fx.queue_redraw()
+	for c in _redraw:
+		if is_instance_valid(c):
+			c.queue_redraw()
+	if not _fogs.is_empty():
+		_update_fogs()
+	if _sheen and is_instance_valid(_sheen):
+		_sheen.queue_redraw()
 	if _hell_3d_spr and is_instance_valid(_hell_3d_spr) and _hell_3d_spr.hframes > 1:
 		_hell_3d_spr.frame = int(_hell_t * 9.0) % _hell_3d_spr.hframes
 
@@ -251,16 +307,18 @@ func play(player: Player3D, forced_kind: StringName = &"") -> void:
 		player.lock()
 		player.camera_override = true
 
+	Audio.set_tension(0.0, 0.3)
+	Audio.set_music_duck(false, 0.2)
 	Audio.set_music_muffled(false, 0.35)
-	Audio.play_music(MUSIC.get(kind, "emptiness"), 1.6)
+	Audio.play_music(MUSIC.get(kind, "emptiness"), 0.9, kind == &"void")
 
 	match kind:
 		&"heaven":
 			await _choreo_heaven(player)
 			_headline.add_theme_font_override("font", UI.serif_bold())
 			_headline.add_theme_font_size_override("font_size", 42)
-			_headline.add_theme_color_override("font_color", Color(0.92, 0.97, 1.0))
-			_quote.add_theme_color_override("font_color", Color(0.88, 0.96, 1.0))
+			_headline.add_theme_color_override("font_color", Color(1.0, 0.93, 0.66))
+			_quote.add_theme_color_override("font_color", Color(1.0, 0.97, 0.88))
 		&"hell":
 			await _choreo_hell(player)
 			_headline.add_theme_font_override("font", UI.glitch())
@@ -312,82 +370,544 @@ func play(player: Player3D, forced_kind: StringName = &"") -> void:
 	finished.emit(kind)
 
 
-func _choreo_heaven(player: Player3D) -> void:
-	if player == null:
+# ------------------------------------------------------------ v3.6.2 stage
+func _stage_tex(path: String) -> Texture2D:
+	if ResourceLoader.exists(path):
+		return load(path) as Texture2D
+	return null
+
+
+## Centred texture in 1920x1080 stage space; `h` is its height.
+func _stage_img(tex: Texture2D, center: Vector2, h: float, tint := Color.WHITE, additive := false) -> TextureRect:
+	var tr := TextureRect.new()
+	tr.texture = tex
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var aspect := 1.0
+	if tex:
+		aspect = float(tex.get_width()) / float(maxi(1, tex.get_height()))
+	tr.size = Vector2(h * aspect, h)
+	tr.position = center - tr.size * 0.5
+	tr.pivot_offset = tr.size * 0.5
+	tr.modulate = tint
+	if additive:
+		var m := CanvasItemMaterial.new()
+		m.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+		tr.material = m
+	_stage.add_child(tr)
+	return tr
+
+
+func _build_stage(top: Color, bottom: Color) -> void:
+	_free_stage()
+	_stage = Control.new()
+	_stage.name = "EndingStage"
+	_stage.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_layer.add_child(_stage)
+	_layer.move_child(_stage, _curtain.get_index() + 1)
+
+	var grad := Gradient.new()
+	grad.set_color(0, top)
+	grad.set_color(1, bottom)
+	var gt := GradientTexture2D.new()
+	gt.gradient = grad
+	gt.fill_from = Vector2(0.5, 0.0)
+	gt.fill_to = Vector2(0.5, 1.0)
+	gt.width = 8
+	gt.height = 256
+	_stage_bg = TextureRect.new()
+	_stage_bg.texture = gt
+	_stage_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_stage_bg.stretch_mode = TextureRect.STRETCH_SCALE
+	_stage_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_stage_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_stage.add_child(_stage_bg)
+
+
+func _add_stage_hero(center: Vector2, h: float) -> void:
+	# team drawing as-is: uncropped, its own ghost fade at the feet stays visible
+	_stage_hero = _stage_img(_stage_tex(HERO_ART), center, h)
+
+
+func _add_stage_fx() -> void:
+	_stage_fx = Control.new()
+	_stage_fx.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_stage_fx.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_stage_fx.draw.connect(_draw_stage_fx)
+	_stage.add_child(_stage_fx)
+
+
+func _free_stage() -> void:
+	if _stage and is_instance_valid(_stage):
+		_stage.queue_free()
+	_stage = null
+	_stage_fx = null
+	_stage_hero = null
+	_stage_wings = null
+	_hero_pulse = null
+	_redraw.clear()
+	_fogs.clear()
+
+
+func _hero_anchor(fy: float) -> Vector2:
+	if _stage_hero == null or not is_instance_valid(_stage_hero):
+		return Vector2(960, 600)
+	return _stage_hero.position + Vector2(_stage_hero.size.x * 0.5, _stage_hero.size.y * fy)
+
+
+func _draw_stage_fx() -> void:
+	if _stage_fx == null:
 		return
-	player.attach_heaven_wings()
-	Audio.play_sfx("choir_rise", -4.0)
-	Audio.play_sfx("wing_flap", -4.0)
-	var tw := create_tween().set_parallel(true)
-	tw.tween_property(player, "global_position:y", 6.5, 1.8).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	if player.camera:
-		tw.tween_property(player.camera, "rotation_degrees:x", 22.0, 1.8)
-		tw.tween_property(player.camera, "fov", 76.0, 1.8)
-	await tw.finished
+	if kind == &"hell":
+		_draw_hell_beams_and_ropes()
+
+
+# ------------------------------------------------------------ v3.6.2 (EK NOT 9) heaven
+## Procedural round bokeh disc (flat body, soft edge, faint brighter rim) -- no image asset.
+func _make_bokeh_tex(px: int, rim: float) -> ImageTexture:
+	var img := Image.create(px, px, false, Image.FORMAT_RGBA8)
+	var c := (float(px) - 1.0) * 0.5
+	for y in px:
+		for x in px:
+			var d := Vector2(float(x) - c, float(y) - c).length() / c
+			var body := 1.0 - smoothstep(0.80, 1.0, d)
+			var ring := smoothstep(0.55, 0.92, d) * rim
+			img.set_pixel(x, y, Color(1, 1, 1, clampf(body * (0.62 + ring), 0.0, 1.0)))
+	return ImageTexture.create_from_image(img)
+
+
+func _add_draw_layer(cb: Callable, additive: bool) -> Control:
+	var c := Control.new()
+	c.set_anchors_preset(Control.PRESET_FULL_RECT)
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if additive:
+		var m := CanvasItemMaterial.new()
+		m.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+		c.material = m
+	c.draw.connect(cb.bind(c))
+	_stage.add_child(c)
+	_redraw.append(c)
+	return c
+
+
+## Sky: the drawing's dark grey slowly warms into heaven light (vertical 3-stop gradient).
+func _draw_heaven_sky(c: Control) -> void:
+	var sz := c.size
+	var l := _sky_light
+	var grey := HEAVEN_BG
+	var top := grey.lerp(Color(0.74, 0.60, 0.42), l)
+	var mid := grey.lerp(Color(0.30, 0.255, 0.215), l)
+	var bot := grey.lerp(Color(0.14, 0.12, 0.11), l)
+	var ym := sz.y * 0.58
+	c.draw_polygon(PackedVector2Array([Vector2(0, 0), Vector2(sz.x, 0), Vector2(sz.x, ym), Vector2(0, ym)]),
+		PackedColorArray([top, top, mid, mid]))
+	c.draw_polygon(PackedVector2Array([Vector2(0, ym), Vector2(sz.x, ym), Vector2(sz.x, sz.y), Vector2(0, sz.y)]),
+		PackedColorArray([mid, mid, bot, bot]))
+
+
+## God rays: soft wedges from above, slowly turning and breathing (additive layer).
+func _draw_god_rays(c: Control) -> void:
+	if _ray_amt <= 0.01:
+		return
+	var apex := Vector2(960.0 + sin(_hell_t * 0.09) * 60.0, -320.0)
+	var turn := sin(_hell_t * 0.11) * 0.07
+	for r in _rays:
+		var ang: float = float(r["ang"]) + turn
+		var half: float = r["w"]
+		var breath := 0.70 + 0.30 * sin(_hell_t * float(r["spd"]) + float(r["ph"]))
+		var a: float = float(r["a"]) * breath * _ray_amt
+		var ln: float = r["len"]
+		var dir := Vector2(sin(ang), cos(ang))
+		var side := Vector2(dir.y, -dir.x)
+		var far := apex + dir * ln
+		var lft := far + side * ln * half
+		var rgt := far - side * ln * half
+		var col := Color(1.0, 0.93, 0.78, a)
+		var clr := Color(1.0, 0.93, 0.78, 0.0)
+		var mid := Color(1.0, 0.93, 0.78, a * 0.35)
+		c.draw_polygon(PackedVector2Array([apex, lft, far]), PackedColorArray([col, clr, mid]))
+		c.draw_polygon(PackedVector2Array([apex, far, rgt]), PackedColorArray([col, mid, clr]))
+
+
+func _orb_state(o: Dictionary) -> Dictionary:
+	var ang: float = float(o["ang"]) + _hell_t * float(o["spd"])
+	var lift := fmod(float(o["lp"]) + _hell_t * float(o["ls"]), 1.0)
+	var depth := sin(ang)			# > 0: passing in front of the soul
+	var p := Vector2(960.0 + cos(ang) * float(o["rx"]),
+		610.0 + depth * float(o["ry"]) + lerpf(300.0, -460.0, lift))
+	var s: float = float(o["size"]) * (1.0 + 0.30 * depth)
+	var a: float = float(o["a"]) * pow(sin(lift * PI), 0.8) * _orb_amt * (0.75 + 0.25 * depth)
+	return {"p": p, "s": s, "a": a, "front": depth > 0.0}
+
+
+func _draw_orbs_back(c: Control) -> void:
+	_draw_orbs(c, false)
+
+
+func _draw_orbs_front(c: Control) -> void:
+	_draw_orbs(c, true)
+
+
+## Yellow orbs as round bokeh lights orbiting the soul and drifting up (additive).
+func _draw_orbs(c: Control, front: bool) -> void:
+	if _orb_amt <= 0.01:
+		return
+	for o in _orbs:
+		var st := _orb_state(o)
+		if bool(st["front"]) != front or float(st["a"]) <= 0.01:
+			continue
+		var s: float = st["s"]
+		var p: Vector2 = st["p"]
+		var tex: Texture2D = _bokeh_soft if bool(o["soft"]) else _bokeh_disc
+		var col := Color(1.0, 0.86, 0.42, float(st["a"]))
+		c.draw_texture_rect(tex, Rect2(p - Vector2(s, s) * 0.5, Vector2(s, s)), false, col)
+
+
+func _add_fog(y: float, h: float, a: float, spd: float, amp: float) -> void:
+	var f := TextureRect.new()
+	f.texture = _stage_tex(GLOW_TEX)
+	f.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	f.stretch_mode = TextureRect.STRETCH_SCALE
+	f.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	f.size = Vector2(2300.0, h)
+	f.position = Vector2(-190.0, y - h * 0.5)
+	f.modulate = Color(1.0, 0.94, 0.84, 0.0)
+	_stage.add_child(f)
+	_fogs.append({"n": f, "a": a, "spd": spd, "amp": amp, "ph": randf() * TAU, "x": -190.0})
+
+
+func _update_fogs() -> void:
+	for f in _fogs:
+		var n: TextureRect = f["n"]
+		if not is_instance_valid(n):
+			continue
+		n.position.x = float(f["x"]) + sin(_hell_t * float(f["spd"]) + float(f["ph"])) * float(f["amp"])
+		n.modulate.a = float(f["a"]) * (0.25 + 0.75 * _sky_light)
+
+
+func _choreo_heaven(player: Player3D) -> void:
+	Audio.play_sfx("light_swell", -3.0)
+	if player:
+		var t3 := create_tween().set_parallel(true)
+		t3.tween_property(player, "global_position:y", 1.4, 0.8).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		if player.camera:
+			t3.tween_property(player.camera, "rotation_degrees:x", 14.0, 0.8)
+	# 1) white flash
+	stage_phase = "flash"
+	_curtain.color = Color(1.0, 1.0, 1.0, 0.0)
+	var tf := create_tween()
+	tf.tween_property(_curtain, "color", Color(1.0, 0.99, 0.95, 1.0), 0.6).set_trans(Tween.TRANS_SINE)
+	await tf.finished
+	heaven_flash_done = true
+	_build_stage(HEAVEN_BG, HEAVEN_BG)
+	_stage.pivot_offset = Vector2(960, 540)
+	_stage_bg.visible = false
+	_sky_light = 0.0
+	_ray_amt = 0.0
+	_orb_amt = 0.0
+	_bokeh_disc = _make_bokeh_tex(96, 0.38)
+	_bokeh_soft = _stage_tex(GLOW_TEX)
+	_rays.clear()
+	for i in 7:
+		_rays.append({"ang": lerpf(-0.62, 0.62, float(i) / 6.0) + randf_range(-0.05, 0.05),
+			"w": randf_range(0.035, 0.085), "len": randf_range(1500.0, 1750.0),
+			"a": randf_range(0.055, 0.115), "spd": randf_range(0.35, 0.6), "ph": randf() * TAU})
+	_orbs.clear()
+	var n := clampi(GameState.yellow_count * 3, 10, 18)
+	for i in n:
+		var soft := i % 3 == 0
+		_orbs.append({"ang": randf() * TAU, "spd": randf_range(0.10, 0.20),
+			"rx": randf_range(430.0, 660.0), "ry": randf_range(60.0, 140.0),
+			"lp": float(i) / float(n) + randf_range(-0.03, 0.03), "ls": randf_range(0.045, 0.075),
+			"size": randf_range(70.0, 120.0) if soft else randf_range(26.0, 52.0),
+			"a": randf_range(0.30, 0.45) if soft else randf_range(0.55, 0.85), "soft": soft})
+	_fogs.clear()
+
+	_add_draw_layer(_draw_heaven_sky, false)
+	_add_draw_layer(_draw_god_rays, true)
+	_add_fog(430.0, 520.0, 0.10, 0.05, 140.0)
+	_add_fog(800.0, 460.0, 0.13, 0.08, 220.0)
+	_add_draw_layer(_draw_orbs_back, true)
+	# the canon silhouette, cut whole from assets/style/heaven_master.jpg -- only moved,
+	# scaled (breathing) and given an additive glow of its own pixels; never redrawn.
+	_stage_hero = _stage_img(_stage_tex(HEAVEN_ART), HEAVEN_CENTER, HEAVEN_H)
+	_stage_hero.modulate = Color(1, 1, 1, 0)
+	wing_source = "heaven_master"
+	var rest_y := _stage_hero.position.y
+	_stage_hero.position.y = rest_y + 200.0
+	var add := CanvasItemMaterial.new()
+	add.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	_stage_glow = TextureRect.new()		# soft cyan halo behind the drawing
+	_stage_glow.texture = _stage_tex(GLOW_TEX)
+	_stage_glow.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_stage_glow.stretch_mode = TextureRect.STRETCH_SCALE
+	_stage_glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_stage_glow.material = add
+	_stage_glow.show_behind_parent = true
+	_stage_glow.size = Vector2(1150, 1000)
+	_stage_glow.position = _stage_hero.size * 0.5 - _stage_glow.size * 0.5
+	_stage_glow.modulate = Color(0.70, 0.92, 1.0, 0.22)
+	_stage_hero.add_child(_stage_glow)
+	_hero_pulse = TextureRect.new()		# inner glow: the same pixels added on top, pulsing
+	_hero_pulse.texture = _stage_hero.texture
+	_hero_pulse.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_hero_pulse.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_hero_pulse.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hero_pulse.material = add
+	_hero_pulse.size = _stage_hero.size
+	_hero_pulse.modulate = Color(0.80, 0.96, 1.0, 0.0)
+	_stage_hero.add_child(_hero_pulse)
+	var dust := CPUParticles2D.new()		# fine light dust falling from the spirit tail
+	dust.texture = _bokeh_disc
+	dust.position = Vector2(_stage_hero.size.x * 0.42, _stage_hero.size.y * 0.92)
+	dust.local_coords = false
+	dust.amount = 46
+	dust.lifetime = 2.8
+	dust.emission_shape = CPUParticles2D.EMISSION_SHAPE_SPHERE
+	dust.emission_sphere_radius = 12.0
+	dust.direction = Vector2(0, 1)
+	dust.spread = 16.0
+	dust.gravity = Vector2(0, 14)
+	dust.initial_velocity_min = 18.0
+	dust.initial_velocity_max = 46.0
+	dust.scale_amount_min = 0.05
+	dust.scale_amount_max = 0.12
+	var ramp := Gradient.new()
+	ramp.set_color(0, Color(0.86, 0.97, 1.0, 0.0))
+	ramp.add_point(0.12, Color(0.86, 0.97, 1.0, 0.85))
+	ramp.set_color(ramp.get_point_count() - 1, Color(1.0, 0.95, 0.80, 0.0))
+	dust.color_ramp = ramp
+	dust.material = add
+	dust.emitting = false
+	_stage_hero.add_child(dust)
+	_add_draw_layer(_draw_orbs_front, true)
+	_add_fog(1060.0, 380.0, 0.10, 0.12, 300.0)
+	var flash := ColorRect.new()
+	flash.set_anchors_preset(Control.PRESET_FULL_RECT)
+	flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	flash.color = Color(1.0, 0.99, 0.95, 1.0)
+	_stage.add_child(flash)
+	_update_fogs()
+	await get_tree().create_timer(0.35).timeout
+
+	# 2) the flash dissolves into god rays; the soul rises slowly from below
+	stage_phase = "wings"
+	Audio.play_sfx("choir_rise", -5.0)
+	Audio.play_sfx("wing_flap", -8.0)
+	dust.emitting = true
+	var t1 := create_tween().set_parallel(true)
+	t1.tween_property(flash, "color:a", 0.0, 1.4).set_trans(Tween.TRANS_SINE)
+	t1.tween_property(self, "_ray_amt", 1.0, 2.2).set_trans(Tween.TRANS_SINE)
+	t1.tween_property(self, "_sky_light", 1.0, 7.5).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	t1.tween_property(_stage, "scale", Vector2(1.08, 1.08), 11.0).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	t1.tween_property(_stage_hero, "modulate:a", 1.0, 1.8).set_trans(Tween.TRANS_SINE).set_delay(0.2)
+	t1.tween_property(_stage_hero, "position:y", rest_y, 2.8).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	await get_tree().create_timer(2.2).timeout
+	heaven_wings_open = true
+	var br := _stage_hero.create_tween().set_loops()		# breathing
+	br.tween_property(_stage_hero, "scale", Vector2(1.02, 1.02), 2.3).set_trans(Tween.TRANS_SINE)
+	br.tween_property(_stage_hero, "scale", Vector2.ONE, 2.3).set_trans(Tween.TRANS_SINE)
+	var gp := _hero_pulse.create_tween().set_loops()		# rhythmic inner glow
+	gp.tween_property(_hero_pulse, "modulate:a", 0.13, 2.3).set_trans(Tween.TRANS_SINE)
+	gp.tween_property(_hero_pulse, "modulate:a", 0.0, 2.3).set_trans(Tween.TRANS_SINE)
+	var hp := _stage_glow.create_tween().set_loops()
+	hp.tween_property(_stage_glow, "modulate:a", 0.26, 2.3).set_trans(Tween.TRANS_SINE)
+	hp.tween_property(_stage_glow, "modulate:a", 0.14, 2.3).set_trans(Tween.TRANS_SINE)
+	await get_tree().create_timer(0.6).timeout
+
+	# 3) the yellow lights gather round the soul as bokeh and drift upward
+	stage_phase = "orbs"
+	Audio.play_sfx("heaven_shimmer", -4.0)
+	create_tween().tween_property(self, "_orb_amt", 1.0, 2.0).set_trans(Tween.TRANS_SINE)
+	await get_tree().create_timer(2.0).timeout
+
+	# 4) heaven brightens
+	stage_phase = "heaven"
+	Audio.play_sfx("heaven_shimmer", -9.0, 1.08)
+	await get_tree().create_timer(1.8).timeout
+	heaven_orbs_rose = true
+
+
+# ------------------------------------------------------------ v3.6.2 (EK NOT 9) hell
+## Rope hook points on the soul's back: the shoulder blades of hero_master_cut (behind it).
+func _back_anchor(side: int) -> Vector2:
+	if _stage_hero == null or not is_instance_valid(_stage_hero):
+		return Vector2(960, 560)
+	var fx := 0.33 if side < 0 else 0.64
+	var local := Vector2(_stage_hero.size.x * fx, _stage_hero.size.y * 0.47)
+	var piv := _stage_hero.pivot_offset
+	var p := piv + (local - piv).rotated(_stage_hero.rotation) * _stage_hero.scale
+	return _stage_hero.position + p
+
+
+func _rope_base(side: int) -> Vector2:
+	return Vector2(960.0 + float(side) * 330.0, 1190.0)
+
+
+func _rope_point(side: int, u: float) -> Vector2:
+	var a := _rope_base(side)
+	var b := _back_anchor(side)
+	# comes up outside the body, then turns in behind the shoulder to the back
+	var ctrl := b + Vector2(float(side) * (230.0 - 60.0 * _rope_taut), 150.0)
+	var p := a.lerp(ctrl, u).lerp(ctrl.lerp(b, u), u)
+	var bow := sin(u * PI)
+	p.x += sin(u * 5.0 - _hell_t * 2.3 + float(side)) * 22.0 * bow * (1.0 - _rope_taut)
+	p.x += sin(_hell_t * 61.0 + u * 23.0 + float(side) * 1.7) * 3.2 * _rope_taut * _rope_vib * bow
+	return p
+
+
+func _rope_ribbon(c: Control, side: int, u_max: float, w0: float, w1: float, col: Color) -> void:
+	var n := 30
+	var left := PackedVector2Array()
+	var right := PackedVector2Array()
+	var pts: Array = []
+	for i in n + 1:
+		pts.append(_rope_point(side, u_max * float(i) / float(n)))
+	for i in n + 1:
+		var p: Vector2 = pts[i]
+		var q: Vector2 = pts[mini(i + 1, n)] - pts[maxi(i - 1, 0)]
+		var nrm := Vector2(-q.y, q.x).normalized()
+		var w := lerpf(w0, w1, float(i) / float(n)) * 0.5
+		left.append(p + nrm * w)
+		right.append(p - nrm * w)
+	right.reverse()
+	left.append_array(right)
+	c.draw_colored_polygon(left, col)
+
+
+## Black beams rise and braid into two ropes; the rope ends hook into the soul's back.
+func _draw_hell_beams_and_ropes() -> void:
+	var c := _stage_fx
+	if _rope_grow <= 0.01:
+		return
+	for side in [-1, 1]:
+		# loose beams converge onto the rope path as _rope_merge goes 0 -> 1
+		for b in _beams:
+			if int(b["side"]) != side:
+				continue
+			var pts := PackedVector2Array()
+			var k := 22
+			for i in k + 1:
+				var u := _rope_grow * float(i) / float(k)
+				var p := _rope_point(side, u)
+				var spread := (1.0 - _rope_merge) * (1.0 - u * 0.55)
+				p.x += float(b["off"]) * spread + sin(u * 7.0 + _hell_t * float(b["spd"]) + float(b["ph"])) * 16.0 * spread
+				pts.append(p)
+			var a: float = float(b["a"]) * (1.0 - 0.85 * _rope_merge)
+			c.draw_polyline(pts, Color(0.02, 0.01, 0.02, a * 0.22), float(b["w"]) * 3.4, true)
+			c.draw_polyline(pts, Color(0.02, 0.01, 0.02, a), float(b["w"]), true)
+		if _rope_merge > 0.01:
+			var m := _rope_merge
+			_rope_ribbon(c, side, _rope_grow, 34.0 * m, 13.0 * m, Color(0.03, 0.012, 0.025, 1.0))
+			_rope_ribbon(c, side, _rope_grow, 14.0 * m, 5.0 * m, Color(0.16, 0.06, 0.13, 0.85))
+		if _rope_hook > 0.01:
+			# hook: a short dark claw curling over the shoulder blade (behind the soul)
+			var e := _back_anchor(side)
+			var arc := PackedVector2Array()
+			var seg := 12
+			var hc := e + Vector2(0.0, -18.0)
+			for j in seg + 1:
+				var ang := PI * 0.5 - float(side) * PI * 1.3 * _rope_hook * float(j) / float(seg)
+				arc.append(hc + Vector2(cos(ang), sin(ang)) * 18.0)
+			c.draw_polyline(arc, Color(0.03, 0.012, 0.025, 1.0), 12.0, true)
+			c.draw_circle(e, 13.0, Color(0.03, 0.012, 0.025, 1.0))
 
 
 func _choreo_hell(player: Player3D) -> void:
-	if player == null:
-		return
-	if ResourceLoader.exists(HELL_BURN_STRIP):
-		var tex := load(HELL_BURN_STRIP) as Texture2D
-		if tex:
-			if player.visual_root:
-				player.set("_invuln", 0.0)
-				player.visual_root.visible = false
-			_hell_3d_node = Node3D.new()
-			_hell_3d_node.name = "HellBurn3D"
-			player.add_child(_hell_3d_node)
-
-			_hell_3d_spr = Sprite3D.new()
-			_hell_3d_spr.texture = tex
-			_hell_3d_spr.hframes = HELL_BURN_FRAMES
-			_hell_3d_spr.vframes = 1
-			_hell_3d_spr.frame = 0
-			_hell_3d_spr.pixel_size = 3.1 / float(maxi(1, tex.get_height()))
-			_hell_3d_spr.offset = Vector2(0.0, float(tex.get_height()) * 0.5)
-			_hell_3d_spr.shaded = false
-			_hell_3d_spr.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
-			_hell_3d_node.add_child(_hell_3d_spr)
-
-			var fl := OmniLight3D.new()
-			fl.light_color = Color(1.0, 0.45, 0.12)
-			fl.light_energy = 3.6
-			fl.omni_range = 7.0
-			fl.position = Vector3(0.0, 1.4, 0.6)
-			_hell_3d_node.add_child(fl)
-
-			# Hand-inked cel ember petals (ZERO SphereMesh!)
-			var ep := CPUParticles3D.new()
-			ep.position = Vector3(0.0, 0.8, 0.0)
-			ep.amount = 26
-			ep.lifetime = 0.85
-			ep.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
-			ep.emission_sphere_radius = 0.55
-			ep.direction = Vector3(0.0, 1.0, 0.0)
-			ep.spread = 32.0
-			ep.gravity = Vector3(0.0, 2.2, 0.0)
-			ep.initial_velocity_min = 1.4
-			ep.initial_velocity_max = 3.2
-			var qm := QuadMesh.new()
-			qm.size = Vector2(0.14, 0.14)
-			ep.mesh = qm
-			ep.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			ep.material_override = MatLib3D.make_ink_particle_mat(
-				"res://assets/fx/ink_ember.png",
-				Color(1.0, 0.70, 0.24)
-			)
-			ep.emitting = true
-			_hell_3d_node.add_child(ep)
-
-	Audio.play_sfx("rope_creak", -4.0)
 	Audio.play_sfx("black_wisp", -6.0)
-	var tw := create_tween().set_parallel(true)
-	tw.tween_property(player, "global_position:y", -4.8, 1.8).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tw.tween_property(_curtain, "color", Color(0.16, 0.025, 0.020, 0.72), 1.6)
-	if player.camera:
-		tw.tween_property(player.camera, "rotation_degrees:x", -26.0, 1.8)
-	await tw.finished
+	if player:
+		var t3 := create_tween().set_parallel(true)
+		t3.tween_property(player, "global_position:y", -0.9, 0.9).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		if player.camera:
+			t3.tween_property(player.camera, "rotation_degrees:x", -16.0, 0.9)
+	var tc := create_tween()
+	tc.tween_property(_curtain, "color", Color(0.05, 0.015, 0.03, 1.0), 0.8)
+	await tc.finished
+	_build_stage(Color(0.04, 0.02, 0.035), Color(0.17, 0.035, 0.08))
+	_stage.modulate.a = 0.0
+	_rope_grow = 0.0
+	_rope_merge = 0.0
+	_rope_hook = 0.0
+	_rope_taut = 0.0
+	_rope_vib = 0.0
+	_beams.clear()
+	var nb := clampi(GameState.black_count * 2, 6, 10)
+	for side in [-1, 1]:
+		for i in nb:
+			_beams.append({"side": side, "off": randf_range(-380.0, 380.0) + float(side) * 120.0,
+				"w": randf_range(2.5, 6.0), "a": randf_range(0.55, 0.95),
+				"spd": randf_range(1.5, 3.0), "ph": randf() * TAU})
+	_stage_glow = _stage_img(_stage_tex(GLOW_TEX), Vector2(960, 1180), 1500, Color(0.85, 0.16, 0.34, 0.30), true)
+	_add_stage_fx()		# beams + ropes: drawn BEHIND the soul, they end on its back
+	_add_stage_hero(Vector2(960, 560), 540)
+	_stage_hero.modulate = Color(0.92, 0.88, 0.90)
+	var under := _stage_img(_stage_tex(GLOW_TEX), Vector2(960, 1120), 1400, Color(0.80, 0.12, 0.36, 0.0), true)
+	var dark := ColorRect.new()
+	dark.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dark.color = Color(0.0, 0.0, 0.0, 0.0)
+	_stage.add_child(dark)
+	var tin := create_tween()
+	tin.tween_property(_stage, "modulate:a", 1.0, 0.6)
+	await tin.finished
+
+	# 1) black beams rise from the dark below and braid together into ropes
+	stage_phase = "wisps"
+	Audio.play_sfx("black_wisp", -7.0, 0.82)
+	var tb := create_tween()
+	tb.tween_property(self, "_rope_grow", 0.62, 1.3).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tb.tween_property(self, "_rope_grow", 1.0, 1.0).set_trans(Tween.TRANS_SINE)
+	tb.parallel().tween_property(self, "_rope_merge", 1.0, 1.0).set_trans(Tween.TRANS_SINE)
+	await tb.finished
+	hell_wisps_merged = true
+
+	# 2) the rope ends hook into the back and the ropes go taut (vibrating)
+	stage_phase = "rope"
+	Audio.play_sfx("rope_snap_hook", -2.0)
+	var th := create_tween()
+	th.tween_property(self, "_rope_hook", 1.0, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	th.tween_callback(func(): Audio.play_sfx("rope_tension", -3.0))
+	th.tween_property(self, "_rope_taut", 1.0, 0.3)
+	th.parallel().tween_property(self, "_rope_vib", 1.0, 0.3)
+	th.parallel().tween_property(_stage_hero, "position:y", _stage_hero.position.y + 22.0, 0.3).set_trans(Tween.TRANS_QUAD)
+	await th.finished
+	await get_tree().create_timer(0.7).timeout
+
+	# 3) the soul resists: an upward tug and a shake against the ropes
+	stage_phase = "resist"
+	Audio.play_sfx("rope_creak", -3.0, 1.08)
+	var hy := _stage_hero.position.y
+	var hx := _stage_hero.position.x
+	var tr := create_tween()
+	tr.tween_property(_stage_hero, "position:y", hy - 46.0, 0.32).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tr.parallel().tween_property(self, "_rope_vib", 2.2, 0.32)
+	for k in 6:
+		tr.tween_property(_stage_hero, "position:x", hx + (9.0 if k % 2 == 0 else -9.0), 0.05)
+		tr.parallel().tween_property(_stage_hero, "rotation", deg_to_rad(1.6 if k % 2 == 0 else -1.6), 0.05)
+	tr.tween_property(_stage_hero, "position:x", hx, 0.05)
+	tr.parallel().tween_property(_stage_hero, "rotation", 0.0, 0.05)
+	tr.tween_property(_stage_hero, "position:y", hy - 30.0, 0.25)
+	await tr.finished
+	await get_tree().create_timer(0.25).timeout
+
+	# 4) dragged down into the dark; red-purple light from below; the screen goes black
+	stage_phase = "pull"
+	Audio.play_sfx("drag_down", -1.5)
+	var tp := create_tween().set_parallel(true)
+	tp.tween_property(_stage_hero, "position:y", 1260.0, 1.7).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tp.tween_property(_stage_hero, "modulate", Color(0.66, 0.30, 0.44), 1.2)
+	tp.tween_property(self, "_rope_vib", 1.0, 0.4)
+	tp.tween_property(under, "modulate:a", 0.55, 0.9)
+	tp.tween_property(_stage_glow, "modulate:a", 0.80, 1.0)
+	tp.tween_property(dark, "color:a", 0.92, 1.0).set_delay(1.1)
+	tp.tween_callback(func(): Audio.play_sfx("heavy_impact_dark", -2.0)).set_delay(1.25)
+	if player:
+		tp.tween_property(player, "global_position:y", -4.8, 1.7).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	await tp.finished
+	hell_rope_pulled = true
+	await get_tree().create_timer(0.3).timeout
 
 
 func _choreo_void(player: Player3D) -> void:
@@ -399,6 +919,24 @@ func _choreo_void(player: Player3D) -> void:
 
 
 func _reveal_ending_art(ending_kind: StringName) -> void:
+	if ending_kind == &"heaven" and _stage and is_instance_valid(_stage):
+		# v3.6.2: the staged heaven IS the ending art; the slow push-in keeps going
+		_curtain.color = Color(0.02, 0.02, 0.04, 1.0)
+		await get_tree().create_timer(0.4).timeout
+		return
+	if ending_kind == &"hell" and _stage and is_instance_valid(_stage):
+		# v3.6.2 (EK NOT 9): dragged into the dark -> the screen stays black -> quote card
+		_hell_anim_active = false
+		_curtain.color = Color(0.015, 0.005, 0.012, 1.0)
+		var th := create_tween()
+		th.tween_property(_stage, "modulate:a", 0.0, 0.6)
+		th.tween_callback(_free_stage)
+		await th.finished
+		return
+	if _stage and is_instance_valid(_stage):
+		var tf := create_tween()
+		tf.tween_property(_stage, "modulate:a", 0.0, 0.5)
+		tf.tween_callback(_free_stage)
 	if ending_kind == &"hell" and ResourceLoader.exists(HELL_BURN_STRIP):
 		_hell_tex = load(HELL_BURN_STRIP) as Texture2D
 		if _hell_tex:
@@ -494,7 +1032,38 @@ func _play_epilogue() -> void:
 	epilogue_line = ""
 	epilogue_shown = true
 	if epilogue_seconds > 0.0:
+		# v3.6.2 mirror: silent black + a barely-there glass sheen drifting across,
+		# so the player notices their own reflection in the screen.
+		_sheen = Control.new()
+		_sheen.name = "MirrorSheen"
+		_sheen.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_sheen.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_sheen.draw.connect(_draw_sheen)
+		_epilogue_layer.add_child(_sheen)
+		mirror_sheen_active = true
+		_sheen_x = -0.35
+		create_tween().tween_property(self, "_sheen_x", 1.35, maxf(epilogue_seconds, 0.1)).set_trans(Tween.TRANS_SINE)
 		await get_tree().create_timer(epilogue_seconds).timeout
+		mirror_sheen_active = false
+		if _sheen and is_instance_valid(_sheen):
+			_sheen.queue_free()
+		_sheen = null
+
+
+func _draw_sheen() -> void:
+	if _sheen == null:
+		return
+	var sz := _sheen.size
+	var x := sz.x * _sheen_x
+	var bands := [[0.0, 160.0, 0.060], [210.0, 46.0, 0.038], [-120.0, 30.0, 0.024]]
+	for b in bands:
+		var bx: float = x + float(b[0])
+		var bw: float = b[1]
+		var ba: float = b[2]
+		var poly := PackedVector2Array([
+			Vector2(bx + 380.0, 0.0), Vector2(bx + 380.0 + bw, 0.0),
+			Vector2(bx + bw - 380.0, sz.y), Vector2(bx - 380.0, sz.y)])
+		_sheen.draw_colored_polygon(poly, Color(0.80, 0.86, 1.0, ba))
 
 
 func _fade_out_epilogue() -> void:

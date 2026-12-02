@@ -212,6 +212,8 @@ func _return_to_title() -> void:
 	Audio.play_sfx("ui_select", -10.0)
 	# 2) Silence everything that belongs to the run.
 	Audio.set_music_muffled(false, 0.1)
+	Audio.set_music_duck(false, 0.1)
+	Audio.set_tension(0.0, 0.1)
 	Audio.stop_ambience(0.3)
 	Audio.stop_music(0.3)
 	# 3) Drop dialogs/cutscenes WITHOUT resuming the gameplay coroutines
