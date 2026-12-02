@@ -45,6 +45,27 @@ var _t := 0.0
 var _last_prompt := ""
 var _prompt_tween: Tween
 
+# v3.6 health: ink-drawn "ruh kıvılcımı" hearts under the feather fan + red hurt vignette
+const HURT_SHADER := """
+shader_type canvas_item;
+uniform float amount : hint_range(0.0, 1.0) = 0.0;
+void fragment() {
+	vec2 c = UV - vec2(0.5);
+	c.x *= 1.6;
+	float d = length(c);
+	float v = smoothstep(0.32, 0.95, d);
+	COLOR = vec4(0.62, 0.06, 0.05, v * amount * 0.78 + amount * 0.10);
+}
+"""
+var _hp_panel: PanelContainer
+var _hp_slots: Array[Control] = []
+var _hp_lbl: Label
+var _hp := 4
+var _hp_max := 4
+var _hurt_rect: ColorRect
+var _hurt_mat: ShaderMaterial
+var _hurt_a := 0.0
+
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -166,7 +187,7 @@ func _build() -> void:
 	_obj_box.add_child(_obj_lbl)
 	_obj_box.add_child(UI.make_flourish(260.0, Color(0.45, 0.33, 0.18, 0.72)))
 
-	# Top-center: Esinti Wind Form pill + VT323 header + wind gauge
+	# Top-center: Esinti guide pill (yolda / geri çağır) + VT323 header + gauge
 	_wind_panel = PanelContainer.new()
 	_wind_panel.anchor_left = 0.5
 	_wind_panel.anchor_right = 0.5
@@ -273,6 +294,8 @@ func _build() -> void:
 	_count_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_wing_wrap.add_child(_count_lbl)
 
+	_build_health()
+
 	_crosshair = Control.new()
 	_crosshair.anchor_left = 0.5
 	_crosshair.anchor_right = 0.5
@@ -339,6 +362,117 @@ func _build() -> void:
 	_controls_lbl.add_theme_color_override("font_color", UI.INK_TEXT)
 	_controls_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_controls_pill.add_child(_controls_lbl)
+
+
+func _build_health() -> void:
+	_hurt_rect = ColorRect.new()
+	_hurt_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_hurt_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sh := Shader.new()
+	sh.code = HURT_SHADER
+	_hurt_mat = ShaderMaterial.new()
+	_hurt_mat.shader = sh
+	_hurt_rect.material = _hurt_mat
+	_hurt_rect.visible = false
+	add_child(_hurt_rect)
+	move_child(_hurt_rect, 0)
+
+	_hp_panel = PanelContainer.new()
+	_hp_panel.name = "HealthPanel"
+	_hp_panel.anchor_left = 1.0
+	_hp_panel.anchor_right = 1.0
+	_hp_panel.offset_left = -224.0
+	_hp_panel.offset_right = -20.0
+	_hp_panel.offset_top = 110.0
+	_hp_panel.offset_bottom = 150.0
+	_hp_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hp_panel.add_theme_stylebox_override("panel", UI.make_wash_pill(14, 4, 0.88))
+	add_child(_hp_panel)
+
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_END
+	row.add_theme_constant_override("separation", 5)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hp_panel.add_child(row)
+
+	_hp_lbl = Label.new()
+	_hp_lbl.text = "Ruh"
+	_hp_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_hp_lbl.add_theme_font_override("font", UI.serif_italic())
+	_hp_lbl.add_theme_font_size_override("font_size", 19)
+	_hp_lbl.add_theme_color_override("font_color", UI.INK_TEXT)
+	_hp_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(_hp_lbl)
+
+	for i in 5:
+		var slot := Control.new()
+		slot.custom_minimum_size = Vector2(30, 28)
+		slot.pivot_offset = Vector2(15, 14)
+		slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		slot.draw.connect(_draw_heart.bind(slot, i))
+		row.add_child(slot)
+		_hp_slots.append(slot)
+	set_health(_hp, _hp_max)
+
+
+static func _heart_points(center: Vector2, sc: float) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	for k in 28:
+		var t := TAU * float(k) / 28.0
+		var x := 16.0 * pow(sin(t), 3.0)
+		var y := 13.0 * cos(t) - 5.0 * cos(2.0 * t) - 2.0 * cos(3.0 * t) - cos(4.0 * t)
+		pts.append(center + Vector2(x, -y) * sc)
+	return pts
+
+
+func _draw_heart(slot: Control, i: int) -> void:
+	if i >= _hp_max:
+		return
+	var c := Vector2(15, 15)
+	var pts := _heart_points(c, 0.78)
+	var full := i < _hp
+	if full:
+		slot.draw_colored_polygon(pts, Color(0.80, 0.22, 0.17, 1.0))
+		# warm gold spark highlight (feather-spark look)
+		slot.draw_colored_polygon(_heart_points(c + Vector2(-3.0, -3.2), 0.30), Color(1.0, 0.86, 0.52, 0.85))
+	else:
+		slot.draw_colored_polygon(pts, Color(0.55, 0.47, 0.42, 0.28))
+	var outline := pts.duplicate()
+	outline.append(pts[0])
+	slot.draw_polyline(outline, UI.INK_DEEP_LINE, 2.2, true)
+
+
+func set_health(hp: int, max_hp: int) -> void:
+	var lost := hp < _hp
+	var prev := _hp
+	_hp = clampi(hp, 0, max_hp)
+	_hp_max = max_hp
+	for i in _hp_slots.size():
+		var sl := _hp_slots[i]
+		sl.visible = i < _hp_max
+		sl.queue_redraw()
+		if lost and i >= _hp and i < prev:
+			sl.scale = Vector2(1.45, 1.45)
+			sl.create_tween().tween_property(sl, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		elif not lost and hp > prev and i < _hp:
+			sl.scale = Vector2(0.6, 0.6)
+			sl.create_tween().tween_property(sl, "scale", Vector2.ONE, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+func get_health_shown() -> int:
+	return _hp
+
+
+func flash_damage() -> void:
+	_hurt_a = 1.0
+	if _hurt_rect:
+		_hurt_rect.visible = true
+	if _hp_panel:
+		var tw := _hp_panel.create_tween()
+		tw.tween_method(func(v: float):
+			var dx := sin(v * TAU * 4.0) * 7.0 * (1.0 - v)
+			_hp_panel.offset_left = -224.0 + dx
+			_hp_panel.offset_right = -20.0 + dx, 0.0, 1.0, 0.32)
 
 
 func set_prompt(text: String) -> void:
@@ -458,6 +592,17 @@ func _refresh_counts(pop_id: StringName = &"") -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
+	if _hurt_a > 0.0:
+		_hurt_a = maxf(0.0, _hurt_a - delta * 1.6)
+		if _hurt_mat:
+			_hurt_mat.set_shader_parameter("amount", _hurt_a)
+		if _hurt_rect:
+			_hurt_rect.visible = _hurt_a > 0.0
+	# low-health heartbeat glow on the last spark
+	if _hp == 1 and _hp_slots.size() > 0:
+		var s0 := _hp_slots[0]
+		var pulse := 1.0 + maxf(0.0, sin(_t * 6.5)) * 0.16
+		s0.scale = Vector2(pulse, pulse)
 	var d := get_node_or_null("/root/Dialog")
 	var pm := get_node_or_null("/root/PauseMenu")
 	var ui_busy: bool = bool((d and d.get("is_open")) or (pm and pm.get("is_open")))

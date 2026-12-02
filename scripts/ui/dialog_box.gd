@@ -101,6 +101,8 @@ var _choice_buttons: Array[Button] = []
 var _choice_timer_bar: ProgressBar
 var _choice_time_left := 0.0
 var _choice_time_total := 0.0
+## v3.6: true when the last timed choice ran out (player froze / clicked into the void).
+var last_choice_timed_out := false
 var _choice_elapsed := 0.0
 var _selected_choice := 0
 
@@ -366,6 +368,7 @@ func ask_choice(question: String, options: Array, speaker: String = "", time_lim
 	_hint_label.visible = false
 	_animate_box_open()
 
+	last_choice_timed_out = false
 	_choice_time_total = time_limit
 	_choice_time_left = time_limit
 	_choice_elapsed = 0.0
@@ -483,6 +486,26 @@ func abort() -> void:
 		_close()
 
 
+## Silently closes the box WITHOUT resuming awaiting coroutines (used on scene exit,
+## e.g. pause menu → title). Pending awaits on finished/choice_made are dropped.
+func hard_reset() -> void:
+	for sig in [finished, choice_made]:
+		for c in sig.get_connections():
+			sig.disconnect(c.callable)
+	is_choosing = false
+	is_open = false
+	_typing = false
+	_choice_time_total = 0.0
+	if _box_tween:
+		_box_tween.kill()
+	if _choice_panel_tween:
+		_choice_panel_tween.kill()
+	_choice_panel.visible = false
+	_box.visible = false
+	_lines = PackedStringArray()
+	_index = -1
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if not is_open:
 		return
@@ -530,6 +553,7 @@ func _process(delta: float) -> void:
 			_choice_timer_bar.modulate = Color(1.0, 0.68, 0.65)
 			UI.style_gauge(_choice_timer_bar, UI.TRAUMA_CRIMSON)
 		if _choice_time_left <= 0.0:
+			last_choice_timed_out = true
 			pick_choice(maxi(0, _choice_buttons.size() - 1))
 			return
 

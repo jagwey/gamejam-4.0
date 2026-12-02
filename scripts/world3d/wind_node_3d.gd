@@ -1,6 +1,6 @@
 class_name WindNode3D
 extends Node3D
-## Interactive Corridor Element for Esinti Wind Form:
+## Interactive Corridor Element touched by the Esinti guide (separate wind spirit, v3.5+):
 ##   - Lantern mode (group "wind_lanterns"): flares into warm gold sanctuary light when wind sweeps by
 ##   - Spark mode (group "spirit_sparks"): subtle golden spark blooming in Spirit-Sight; empowers Golden Esinti
 

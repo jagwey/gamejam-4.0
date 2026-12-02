@@ -45,6 +45,12 @@ func _ready() -> void:
 	# v3.4 high 3/4 camera: arches / hanging lanterns between camera and spirit are cut away by Player3D.
 	for b in _beams:
 		if is_instance_valid(b):
+			# v3.6: the vault rib right above the Archangel used to pop in/out over her head
+			# while the camera re-framed — leave her niche open to the sky instead.
+			if not b.has_meta("angel_shaft") and absf(b.position.z - angel_pos.z) < 1.0:
+				b.visible = false
+				b.set_meta("niche_hidden", true)
+				continue
 			b.add_to_group("cutaway")
 			b.set_meta("overhead_hide", true)
 
@@ -400,6 +406,7 @@ func _build_archangel() -> void:
 	shaft.material_override = sh_mat
 	_shafts.append(sh_mat)
 	add_child(shaft)
+	shaft.set_meta("angel_shaft", true)
 	_beams.append(shaft)
 
 	_angel_marker = MatLib3D.make_sparkle_marker("[E] Baş Melek", Color(1.0, 0.88, 0.48))
@@ -555,7 +562,7 @@ func spawn_memory_trace(memory_id: StringName, redeemed: bool, door_pos: Vector3
 
 func set_overhead_mode(on: bool) -> void:
 	for b in _beams:
-		if is_instance_valid(b):
+		if is_instance_valid(b) and not b.has_meta("niche_hidden"):
 			b.visible = not on
 	for s in _ambient_spirits:
 		var n: Node3D = s["node"]

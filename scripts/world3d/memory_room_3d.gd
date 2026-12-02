@@ -92,6 +92,18 @@ var mg_letter_collected := 0
 var mg_phone_pos := Vector3.ZERO
 var mg_phone_t := 0.0
 var mg_crowd_nodes: Array[Node3D] = []
+## v3.6: the bar's purple shades are real threats — they drift toward the spirit, block the
+## line to the phone and sting on contact; Esinti (wind head or the call burst) scatters them.
+const SHADE_SPEED := 1.3
+const SHADE_TOUCH_R := 0.78
+const SHADE_SCATTER_T := 4.5
+const SHADE_BOUNDS_MIN := Vector2(-4.6, -2.1)
+const SHADE_BOUNDS_MAX := Vector2(4.6, 1.5)
+var room_deaths := 0
+## v3.6 (STORY.md): at 37, letting the moment slip into the void shows "BENCİLSİN" instead of the events.
+const SELFISH_PICK := 99
+var selfish_shown := false
+var selfish_layer: CanvasLayer
 var mg_car_pos := Vector3.ZERO
 var mg_road_pos := Vector3.ZERO
 var mg_force_pulls := 0
@@ -102,6 +114,10 @@ var _hazard_light: OmniLight3D
 
 func enter_room(p_id: StringName, p_data: MemoryData, cfg: Dictionary, p_player: Player3D) -> void:
 	teardown()
+	if not is_in_group("esinti_burst_listeners"):
+		add_to_group("esinti_burst_listeners")
+	room_deaths = 0
+	selfish_shown = false
 	active_id = p_id
 	data = p_data
 	player = p_player
@@ -161,6 +177,9 @@ func enter_room(p_id: StringName, p_data: MemoryData, cfg: Dictionary, p_player:
 
 
 func teardown() -> void:
+	if selfish_layer and is_instance_valid(selfish_layer):
+		selfish_layer.queue_free()
+	selfish_layer = null
 	if player and is_instance_valid(player):
 		player.cancel_wind()
 	is_active = false
@@ -985,9 +1004,14 @@ func trigger_focal(force_pick: int = -1) -> void:
 	var opts := _options_for(active_id)
 	var moods: Array = [&"angry", &"sad"] if opts.size() == 2 else [&"angry", &"neutral", &"sad"]
 	var pick := force_pick
-	if pick < 0:
+	var selfish := false
+	if pick == SELFISH_PICK:
+		pick = opts.size() - 1
+		selfish = active_id == &"crash"
+	elif pick < 0:
 		var tlimit := 7.0 if active_id == &"crash" else 0.0
 		pick = await Dialog.ask_choice("Bu anda ne yapacaksın?", opts, "Ruh", tlimit, moods)
+		selfish = active_id == &"crash" and Dialog.last_choice_timed_out
 
 	if active_id == &"cat" and pick == 1:
 		Dialog.set_hero_mood(&"sad", true)
@@ -1024,11 +1048,68 @@ func trigger_focal(force_pick: int = -1) -> void:
 	else:
 		_apply_stage("failed", cfg)
 		Dialog.set_hero_mood(&"sad", true)
-		await _play_outcome_lines(data.fail_lines, true)
+		if selfish:
+			await _play_selfish_card()
+		else:
+			await _play_outcome_lines(data.fail_lines, true)
 
 	Audio.play_sfx("wisp_chime" if redeemed else "black_wisp", -6.0)
 	player.add_spirit_wisp(redeemed)
 	completed.emit(data.id, redeemed)
+
+
+func _play_selfish_card() -> void:
+	selfish_layer = CanvasLayer.new()
+	selfish_layer.name = "SelfishCard"
+	selfish_layer.layer = 21
+	add_child(selfish_layer)
+	var bg := ColorRect.new()
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.color = Color(0.02, 0.012, 0.014, 0.0)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	selfish_layer.add_child(bg)
+	var word := Label.new()
+	word.set_anchors_preset(Control.PRESET_FULL_RECT)
+	word.offset_bottom = -40.0
+	word.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	word.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	word.text = "BENCİLSİN"
+	word.add_theme_font_override("font", UI.glitch())
+	word.add_theme_font_size_override("font_size", 132)
+	word.add_theme_color_override("font_color", Color(0.90, 0.20, 0.17))
+	word.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
+	word.add_theme_constant_override("shadow_offset_y", 5)
+	word.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	word.modulate.a = 0.0
+	selfish_layer.add_child(word)
+	var sub := Label.new()
+	sub.set_anchors_preset(Control.PRESET_FULL_RECT)
+	sub.offset_top = 190.0
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	sub.text = "Kendini kurtardın. Onu orada bıraktın."
+	sub.add_theme_font_override("font", UI.serif_italic())
+	sub.add_theme_font_size_override("font_size", 34)
+	sub.add_theme_color_override("font_color", Color(0.86, 0.82, 0.78))
+	sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sub.modulate.a = 0.0
+	selfish_layer.add_child(sub)
+	selfish_shown = true
+	Audio.play_sfx("black_wisp", -2.0, 0.8)
+	var tw := create_tween()
+	tw.tween_property(bg, "color:a", 0.94, 0.6)
+	tw.tween_property(word, "modulate:a", 1.0, 0.5)
+	tw.tween_property(sub, "modulate:a", 1.0, 0.7)
+	await tw.finished
+	await get_tree().create_timer(2.6, false).timeout
+	tw = create_tween().set_parallel(true)
+	tw.tween_property(bg, "color:a", 0.0, 0.8)
+	tw.tween_property(word, "modulate:a", 0.0, 0.6)
+	tw.tween_property(sub, "modulate:a", 0.0, 0.6)
+	await tw.finished
+	if is_instance_valid(selfish_layer):
+		selfish_layer.queue_free()
+	selfish_layer = null
 
 
 func _options_for(id: StringName) -> Array:
@@ -1190,13 +1271,18 @@ func _run_minigame() -> void:
 			for i in 4:
 				var cr := MatLib3D.make_sprite3d("res://assets/memories/call/crowd.png", Vector2(256, 384), 2.32, 4.0, i % 2 == 1, true)
 				cr.position = Vector3(-1.6 + float(i) * 1.25, 0.0, -0.7 + float(i % 2) * 1.4)
+				# Even shades hunt the spirit, odd shades guard the phone line.
+				cr.set_meta("role", &"hunt" if i % 2 == 0 else &"guard")
+				cr.set_meta("scatter_t", 0.0)
+				cr.set_meta("hit_cd", 0.0)
+				cr.set_meta("home", cr.position)
 				_room_root.add_child(cr)
 				mg_crowd_nodes.append(cr)
 			var ph := MatLib3D.make_sparkle_marker("[E] TELEFONU AÇ!", Color(1.0, 0.88, 0.48))
 			ph.position = (mg_phone_pos - STAGE_ORIGIN) + Vector3(0, 1.4, 0)
 			_room_root.add_child(ph)
 			Audio.play_sfx("phone_vibrate")
-			_mg_hint.text = "[F / Sol Tık] Esinti kalabalığı açsın, [E] ile telefonu tut!"
+			_mg_hint.text = "Mor gölgeler yolu kesiyor — dokunurlarsa canın gider! [F] Esinti onları dağıtsın, [E] ile telefonu aç!"
 		&"crash":
 			mg_force_pulls = 0
 			mg_carrying = false
@@ -1251,29 +1337,135 @@ func _tick_minigame(delta: float) -> void:
 	elif active_mg_kind == &"call":
 		mg_phone_t += delta
 		_mg_bar.value = minf(1.0, mg_phone_t / 9.0)
-		for i in mg_crowd_nodes.size():
-			var cr := mg_crowd_nodes[i]
-			if not is_instance_valid(cr):
-				continue
-			if has_wind and not cr.get_meta("wind_pushed", false):
-				var wpos := player.active_wind.head_pos
-				var d := Vector2(wpos.x - cr.global_position.x, wpos.z - cr.global_position.z).length()
-				if d <= 2.45:
-					cr.set_meta("wind_pushed", true)
-					var push_dir := -1.0 if (i % 2 == 0) else 1.0
-					var target_x := clampf(cr.position.x + push_dir * 2.2, -4.6, 4.6)
-					cr.create_tween().tween_property(cr, "position:x", target_x, 0.35).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-					Audio.play_sfx("wisp_chime", -11.0, 1.25)
-			elif not cr.get_meta("wind_pushed", false):
-				cr.position.x += sin(_t * 1.8 + float(i) * 1.4) * 1.4 * delta
+		_tick_shades(delta, has_wind)
 		if mg_phone_t >= 9.0:
-			_mg_hint.text = "Son çalış! Şimdi yetiş — [E] bas!"
+			_mg_hint.text = "Son çalış! Gölgeleri dağıt, yetiş — [E] bas!"
 	elif active_mg_kind == &"crash" and mg_carrying:
 		if player.global_position.distance_to(mg_road_pos) <= 1.75:
 			_mg_bar.value = 1.0
 			player.reset_limits()
 			Audio.play_sfx("wisp_chime")
 			mg_done = true
+
+
+func _tick_shades(delta: float, has_wind: bool) -> void:
+	if not player or not is_instance_valid(player):
+		return
+	# Gets gentler after every fall in this room (no softlock, moderate difficulty).
+	var speed := SHADE_SPEED * maxf(0.55, 1.0 - 0.15 * float(room_deaths))
+	var p_loc := player.global_position - STAGE_ORIGIN
+	p_loc.y = 0.0
+	var phone_loc := mg_phone_pos - STAGE_ORIGIN
+	var can_hurt := not player.dead and not player.is_locked() and not Dialog.is_open
+	for i in mg_crowd_nodes.size():
+		var cr := mg_crowd_nodes[i]
+		if not is_instance_valid(cr):
+			continue
+		var scat := float(cr.get_meta("scatter_t", 0.0))
+		var hit_cd := maxf(0.0, float(cr.get_meta("hit_cd", 0.0)) - delta)
+		cr.set_meta("hit_cd", hit_cd)
+		var spr := cr.get_node_or_null("Sprite3D") as Sprite3D
+		if spr:
+			spr.frame = int(_t * 4.0 + float(i)) % maxi(1, spr.hframes)
+		if player.is_locked() or player.dead:
+			continue  # frozen while the spirit is in a dialog / the ink veil
+		if has_wind and scat <= 0.6:
+			var wpos := player.active_wind.head_pos
+			if Vector2(wpos.x - cr.global_position.x, wpos.z - cr.global_position.z).length() <= 2.45:
+				_scatter_shade(cr, wpos)
+				scat = SHADE_SCATTER_T
+		var to_p := p_loc - cr.position
+		to_p.y = 0.0
+		if scat > 0.0:
+			scat = maxf(0.0, scat - delta)
+			cr.set_meta("scatter_t", scat)
+			var away: Vector3 = cr.get_meta("scatter_dir", Vector3.ZERO)
+			cr.position += away * 2.6 * delta * clampf(scat / SHADE_SCATTER_T * 2.0, 0.0, 1.0)
+			if spr:
+				spr.modulate.a = lerpf(spr.modulate.a, 0.38, delta * 6.0)
+		else:
+			if spr:
+				spr.modulate.a = lerpf(spr.modulate.a, 1.0, delta * 3.0)
+			var target: Vector3
+			if cr.get_meta("role", &"hunt") == &"guard":
+				# Stand on the line between the spirit and the phone, ~1.4 m in front of the phone.
+				var line := p_loc - phone_loc
+				line.y = 0.0
+				var side := (-0.55 if i == 1 else 0.55)
+				var n := line.normalized() if line.length() > 0.1 else Vector3(-1, 0, 0)
+				target = phone_loc + n * 1.4 + Vector3(-n.z, 0.0, n.x) * side
+			else:
+				target = p_loc
+			var dv := target - cr.position
+			dv.y = 0.0
+			var sp := speed * (1.0 if dv.length() > 0.6 else dv.length() / 0.6)
+			if dv.length() > 0.05:
+				cr.position += dv.normalized() * sp * delta
+			cr.position.x += sin(_t * 1.8 + float(i) * 1.4) * 0.35 * delta
+			# Contact: sting the spirit and body-block it.
+			var dist := to_p.length()
+			if dist < SHADE_TOUCH_R and can_hurt:
+				if hit_cd <= 0.0 and not player.is_invulnerable():
+					if player.take_damage(1, cr):
+						cr.set_meta("hit_cd", 1.6)
+						Audio.play_sfx("black_wisp", -9.0, 1.2)
+						# Recoil a little so they never pin the spirit in place.
+						cr.set_meta("scatter_dir", (-to_p).normalized() if dist > 0.05 else Vector3(1, 0, 0))
+						cr.set_meta("scatter_t", 0.7)
+				elif dist > 0.05:
+					var push := to_p.normalized() * (SHADE_TOUCH_R - dist)
+					cr.position -= push * 0.5
+		# Separation between shades.
+		for k in mg_crowd_nodes.size():
+			if k == i or not is_instance_valid(mg_crowd_nodes[k]):
+				continue
+			var sep := cr.position - mg_crowd_nodes[k].position
+			sep.y = 0.0
+			if sep.length() < 0.9 and sep.length() > 0.001:
+				cr.position += sep.normalized() * (0.9 - sep.length()) * 0.5
+		cr.position.x = clampf(cr.position.x, SHADE_BOUNDS_MIN.x, SHADE_BOUNDS_MAX.x)
+		cr.position.z = clampf(cr.position.z, SHADE_BOUNDS_MIN.y, SHADE_BOUNDS_MAX.y)
+		cr.position.y = 0.0
+
+
+func _scatter_shade(cr: Node3D, from_global: Vector3) -> void:
+	var away := cr.global_position - from_global
+	away.y = 0.0
+	if away.length() < 0.05:
+		away = Vector3(randf_range(-1.0, 1.0), 0.0, randf_range(-1.0, 1.0))
+	cr.set_meta("scatter_dir", away.normalized())
+	cr.set_meta("scatter_t", SHADE_SCATTER_T)
+	cr.set_meta("wind_pushed", true)
+	Audio.play_sfx("wisp_chime", -11.0, 1.25)
+
+
+## Called by Player3D.repel_threats() when Esinti is summoned (F) — scatters nearby shades.
+func on_esinti_burst(src: Vector3, radius: float) -> void:
+	if not is_active or active_mg_kind != &"call" or not in_minigame:
+		return
+	for cr in mg_crowd_nodes:
+		if is_instance_valid(cr) and Vector2(cr.global_position.x - src.x, cr.global_position.z - src.z).length() <= radius + 0.6:
+			_scatter_shade(cr, src)
+
+
+## WindGust3D broadcasts to the same group; shades already react via the wind head in _tick_shades.
+func on_wind_gust(_a = null, _b = null, _c = null) -> void:
+	pass
+
+
+## v3.6: in-room checkpoint — back to the room entrance with minigame progress kept.
+func respawn_player(p: Player3D) -> void:
+	room_deaths += 1
+	if p and is_instance_valid(p):
+		p.cancel_wind()
+		p.global_position = STAGE_ORIGIN + Vector3(0.0, 0.0, 1.35)
+	var entry := STAGE_ORIGIN + Vector3(0.0, 0.0, 1.35)
+	for cr in mg_crowd_nodes:
+		if is_instance_valid(cr):
+			cr.position = cr.get_meta("home", cr.position)
+			_scatter_shade(cr, entry)
+			cr.set_meta("scatter_t", 2.2)
+			cr.set_meta("hit_cd", 2.5)
 
 
 func _on_mg_interact() -> void:

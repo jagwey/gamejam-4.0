@@ -193,15 +193,66 @@ func _sync_fullscreen_label() -> void:
 	_fullscreen_btn.text = "Ekran Modu: Tam Ekran" if fs else "Ekran Modu: Pencere"
 
 
+var _returning := false
+
+
 func _return_to_title() -> void:
-	close()
-	Audio.set_music_muffled(false, 0.2)
-	Audio.stop_ambience(0.4)
-	Audio.stop_music(0.4)
-	if Dialog.is_open:
-		Dialog.abort()
+	if _returning:
+		return
+	_returning = true
+	# 1) Unpause + hide menu immediately (no tweens left running on a paused tree).
+	if _open_tween:
+		_open_tween.kill()
+	is_open = false
+	visible = false
+	get_tree().paused = false
+	Engine.time_scale = 1.0
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	Audio.save_settings()
+	Audio.play_sfx("ui_select", -10.0)
+	# 2) Silence everything that belongs to the run.
+	Audio.set_music_muffled(false, 0.1)
+	Audio.stop_ambience(0.3)
+	Audio.stop_music(0.3)
+	# 3) Drop dialogs/cutscenes WITHOUT resuming the gameplay coroutines
+	#    (abort() would resume them and they would open the next lines over the title).
+	Dialog.hard_reset()
+	if Cutscene.is_playing:
+		Cutscene.close()
+	Atmosphere.set_pulse(0.0)
+	Atmosphere.reset_mood(0.05)
+	Atmosphere.fade_in(0.05)
 	GameState.reset()
-	get_tree().change_scene_to_file("res://scenes/title.tscn")
+	var err := get_tree().change_scene_to_file("res://scenes/title.tscn")
+	if err != OK:
+		push_error("PauseMenu: title scene change failed (%d)" % err)
+	# 4) After the old scene is gone, make sure nothing re-opened a dialog.
+	await get_tree().process_frame
+	await get_tree().process_frame
+	Dialog.hard_reset()
+	if Cutscene.is_playing:
+		Cutscene.close()
+	get_tree().paused = false
+	_returning = false
+
+
+func _focus_buttons() -> Array[Control]:
+	var out: Array[Control] = []
+	for c in [_sliders.get(&"Music"), _sliders.get(&"SFX"), _sliders.get(&"Ambience"), _fullscreen_btn, _resume_btn, _title_return_btn]:
+		if c != null and (c as Control).visible:
+			out.append(c)
+	return out
+
+
+func _step_focus(dir: int) -> void:
+	var list := _focus_buttons()
+	if list.is_empty():
+		return
+	var cur := get_viewport().gui_get_focus_owner()
+	var idx := list.find(cur)
+	idx = 0 if idx < 0 else posmod(idx + dir, list.size())
+	list[idx].grab_focus()
+	Audio.play_sfx("ui_select", -14.0)
 
 
 func _in_title() -> bool:
@@ -210,6 +261,27 @@ func _in_title() -> bool:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if is_open and not event.is_action_pressed("pause"):
+		# Keyboard/WASD navigation + E/Space/Enter activation inside the menu.
+		if event.is_action_pressed("move_up") or event.is_action_pressed("ui_up"):
+			get_viewport().set_input_as_handled()
+			_step_focus(-1)
+			return
+		if event.is_action_pressed("move_down") or event.is_action_pressed("ui_down"):
+			get_viewport().set_input_as_handled()
+			_step_focus(1)
+			return
+		var focus := get_viewport().gui_get_focus_owner()
+		if focus is HSlider and (event.is_action_pressed("move_left") or event.is_action_pressed("move_right")):
+			get_viewport().set_input_as_handled()
+			var sl := focus as HSlider
+			sl.value += sl.step * (-1.0 if event.is_action_pressed("move_left") else 1.0)
+			return
+		if (event.is_action_pressed("interact") or event.is_action_pressed("skip_dialog") or event.is_action_pressed("ui_accept")) and not event.is_echo():
+			get_viewport().set_input_as_handled()
+			if focus is Button and (focus as Button).visible:
+				(focus as Button).pressed.emit()
+			return
 	if event.is_action_pressed("pause") and not event.is_echo():
 		if is_open:
 			get_viewport().set_input_as_handled()

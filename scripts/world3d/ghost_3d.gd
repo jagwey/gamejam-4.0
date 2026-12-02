@@ -198,14 +198,34 @@ func _process(delta: float) -> void:
 
 	if not in_wind and dist <= TOUCH_RADIUS and _touch_cd <= 0.0:
 		_touch_cd = 1.4
-		Audio.play_sfx("hit", -6.0)
-		var push := (-to_p / maxf(dist, 0.1)) * 6.5
-		if player.has_method("knockback"):
-			player.knockback(Vector2(-push.x, -push.z))
-		if player.has_method("set_expression"):
-			player.set_expression(&"surprised", 1.1)
-		if player.has_method("add_camera_shake"):
-			player.add_camera_shake(0.18)
+		# v3.6: touching a shade costs one spirit spark (player handles i-frames/flash/shake)
+		var landed: bool = player.has_method("take_damage") and player.take_damage(1, self)
+		if not landed:
+			var push := (-to_p / maxf(dist, 0.1)) * 4.0
+			if player.has_method("knockback"):
+				player.knockback(Vector2(-push.x, -push.z))
+
+
+## v3.6: Esinti's call bursts shades away from the spirit (defence, no damage).
+func repel(from_pos: Vector3, dist_push: float = 2.6) -> void:
+	if _dying:
+		return
+	var away := global_position - from_pos
+	away.y = 0.0
+	if away.length() < 0.05:
+		away = Vector3(randf_range(-1.0, 1.0), 0.0, -1.0)
+	_telegraph_t = 0.0
+	_dash_t = 0.0
+	_dash_cd = maxf(_dash_cd, 1.6)
+	_touch_cd = maxf(_touch_cd, 0.9)
+	var target := global_position + away.normalized() * dist_push
+	target.x = clampf(target.x, -4.35, 4.35)
+	var tw := create_tween()
+	tw.tween_property(self, "global_position", target, 0.28).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	if _spr:
+		var ft := _spr.create_tween()
+		ft.tween_property(_spr, "modulate", Color(0.85, 0.92, 1.0, 0.6), 0.1)
+		ft.tween_property(_spr, "modulate", BASE_TINT, 0.3)
 
 
 func take_hit(dmg: int, from: Node = null) -> void:

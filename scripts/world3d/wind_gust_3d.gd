@@ -1,6 +1,6 @@
 class_name WindGust3D
 extends Node3D
-## Controllable 3D Esinti Wind Form ("Rüzgarı arkana al").
+## Esinti guide spirit ("Rüzgârı arkana al") — separate wind entity that leads and sweeps.
 ## Streams as a Catmull-Rom painted silk wind ribbon + counter-rotating WindVortex artwork + tumbling leaf wake.
 ## Conflict-free keyboard/mouse steering with capped angular turn rate & gentle target magnetism,
 ## manual recall release, corridor lantern/spark interaction, and active memory_room_3d notifications.

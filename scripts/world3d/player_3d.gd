@@ -14,6 +14,9 @@ signal overhead_changed(active: bool)
 signal wind_started
 signal wind_ended
 signal wind_hud_updated(active: bool, time_left: float, max_time: float, combo: int, is_gold: bool)
+signal hp_changed(hp: int, max_hp: int)
+signal damaged(amount: int)
+signal died
 
 const HERO_SPIRIT_TEX := "res://assets/art/hero_face_neutral.png"
 const EXPR_TEXTURES := {
@@ -46,6 +49,14 @@ const ACCEL := 44.0
 const ATTACK_COOLDOWN := 0.65
 
 @export var attack_damage := 1
+
+# v3.6 health ("ruh kıvılcımları"): never game over — main_3d respawns at the checkpoint.
+const MAX_HP := 4
+const INVULN_TIME := 1.25
+var max_hp := MAX_HP
+var hp := MAX_HP
+var dead := false
+var _invuln := 0.0
 
 var camera: Camera3D
 var hero_mesh: MeshInstance3D   # head mesh, carries the face decal
@@ -535,7 +546,7 @@ func _update_cutaway() -> void:
 		if overhead_active and not in_room and n3.has_meta("overhead_hide"):
 			hide_it = true
 		# v3.5: while framing the Archangel, cut away the arch beams in front of her too
-		if _focus_w > 0.3 and not in_room and camera_focus != Vector3.INF and np.z > camera_focus.z - 1.6 and np.z < pz:
+		if _focus_w > 0.06 and not in_room and camera_focus != Vector3.INF and np.z > camera_focus.z - 1.6 and np.z < pz:
 			hide_it = true
 		n3.visible = not hide_it
 
@@ -555,6 +566,67 @@ func _sync_overhead_state() -> void:
 
 func knockback(impulse_xz: Vector2) -> void:
 	_knock = Vector3(impulse_xz.x, 0.0, impulse_xz.y)
+
+
+# ---------------------------------------------------------------- v3.6 health
+func is_invulnerable() -> bool:
+	return _invuln > 0.0
+
+
+## Returns true if the hit landed. Ignored while dead, invulnerable, locked (cinematics,
+## door transitions, death screen) or while a dialog is open.
+func take_damage(amount: int = 1, from: Node3D = null) -> bool:
+	if dead or amount <= 0 or _invuln > 0.0 or is_locked() or Dialog.is_open:
+		return false
+	hp = maxi(0, hp - amount)
+	_invuln = INVULN_TIME
+	Audio.play_sfx("hit", -2.0, 0.86)
+	add_camera_shake(0.34)
+	set_expression(&"surprised", 1.2)
+	if from and is_instance_valid(from):
+		var away := global_position - from.global_position
+		away.y = 0.0
+		if away.length() > 0.05:
+			away = away.normalized() * 7.0
+			knockback(Vector2(away.x, away.z))
+	for h in get_tree().get_nodes_in_group("feather_hud"):
+		if h.has_method("flash_damage"):
+			h.flash_damage()
+	hp_changed.emit(hp, max_hp)
+	damaged.emit(amount)
+	if hp <= 0:
+		dead = true
+		cancel_wind()
+		died.emit()
+	return true
+
+
+## v3.6: calling Esinti releases a gust ring that shoves nearby shades away.
+func repel_threats(radius: float) -> void:
+	var me := global_position
+	for g in get_tree().get_nodes_in_group("ghosts"):
+		var g3 := g as Node3D
+		if g3 and is_instance_valid(g3) and g3.has_method("repel"):
+			var d := Vector2(g3.global_position.x - me.x, g3.global_position.z - me.z).length()
+			if d <= radius:
+				g3.repel(me)
+	get_tree().call_group("esinti_burst_listeners", "on_esinti_burst", me, radius)
+
+
+func heal_full() -> void:
+	hp = max_hp
+	dead = false
+	_invuln = maxf(_invuln, 1.6)
+	hp_changed.emit(hp, max_hp)
+
+
+func _tick_invuln(delta: float) -> void:
+	if _invuln <= 0.0:
+		return
+	_invuln = maxf(0.0, _invuln - delta)
+	if visual_root:
+		# hurt blink (spirit flickers while untouchable)
+		visual_root.visible = dead or _invuln <= 0.0 or int(_invuln * 14.0) % 2 == 0
 
 
 func add_spirit_wisp(is_gold: bool) -> Node3D:
@@ -609,6 +681,7 @@ func _physics_process(delta: float) -> void:
 	_attack_timer = maxf(0.0, _attack_timer - delta)
 	_fov_kick = lerpf(_fov_kick, 0.0, clampf(delta * 9.0, 0.0, 1.0))
 	_shake = maxf(0.0, _shake - delta * 1.45)
+	_tick_invuln(delta)
 
 	if _expr_timer > 0.0:
 		_expr_timer = maxf(0.0, _expr_timer - delta)
@@ -783,6 +856,7 @@ func call_esinti() -> void:
 	_attack_timer = 0.34
 	_fov_kick = 1.2
 	_wind_launch_grace = 0.18
+	repel_threats(3.4)
 	wind_active = true
 	active_wind = esinti
 	attacked.emit()

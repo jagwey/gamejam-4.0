@@ -29,6 +29,11 @@ const QUOTES := {
 	&"void": "Ne yükselecek kadar hafif, ne düşecek kadar ağır...",
 }
 const EPILOGUE_TEXT := "Onun bir adı yoktu."
+## v3.6: second card, same typography + fade, right after the first one.
+const EPILOGUE_TEXT_2 := "Çünkü o, hepimizin içindeki iyiyi ve kötüyü simgeliyordu."
+const EPILOGUE_CARDS := [EPILOGUE_TEXT, EPILOGUE_TEXT_2]
+var epilogue_cards_shown: PackedStringArray = []
+var epilogue_line := ""
 const RESTART_TEXT := "[R] Yeniden Başla   ·   [M] Ana Menü"
 
 var kind: StringName = &""
@@ -328,6 +333,7 @@ func _choreo_hell(player: Player3D) -> void:
 		var tex := load(HELL_BURN_STRIP) as Texture2D
 		if tex:
 			if player.visual_root:
+				player.set("_invuln", 0.0)
 				player.visual_root.visible = false
 			_hell_3d_node = Node3D.new()
 			_hell_3d_node.name = "HellBurn3D"
@@ -462,26 +468,30 @@ func _play_epilogue() -> void:
 	tw.tween_property(_epilogue_bg, "color:a", 1.0, 1.0)
 	await tw.finished
 
-	var lbl := Label.new()
-	lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
-	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	lbl.text = EPILOGUE_TEXT
-	lbl.add_theme_font_override("font", UI.serif_italic())
-	lbl.add_theme_font_size_override("font_size", 34)
-	lbl.add_theme_color_override("font_color", Color(0.88, 0.88, 0.90))
-	lbl.modulate.a = 0.0
-	_epilogue_layer.add_child(lbl)
-
-	tw = create_tween()
-	tw.tween_property(lbl, "modulate:a", 1.0, 0.9)
-	await tw.finished
-	await get_tree().create_timer(2.0).timeout
-	tw = create_tween()
-	tw.tween_property(lbl, "modulate:a", 0.0, 0.9)
-	await tw.finished
-	lbl.queue_free()
+	for card_text in EPILOGUE_CARDS:
+		var lbl := Label.new()
+		lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		lbl.text = card_text
+		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		lbl.add_theme_font_override("font", UI.serif_italic())
+		lbl.add_theme_font_size_override("font_size", 34)
+		lbl.add_theme_color_override("font_color", Color(0.88, 0.88, 0.90))
+		lbl.modulate.a = 0.0
+		_epilogue_layer.add_child(lbl)
+		epilogue_line = card_text
+		epilogue_cards_shown.append(card_text)
+		tw = create_tween()
+		tw.tween_property(lbl, "modulate:a", 1.0, 0.9)
+		await tw.finished
+		await get_tree().create_timer(2.0).timeout
+		tw = create_tween()
+		tw.tween_property(lbl, "modulate:a", 0.0, 0.9)
+		await tw.finished
+		lbl.queue_free()
+	epilogue_line = ""
 	epilogue_shown = true
 	if epilogue_seconds > 0.0:
 		await get_tree().create_timer(epilogue_seconds).timeout

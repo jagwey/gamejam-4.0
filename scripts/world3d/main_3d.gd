@@ -11,6 +11,10 @@ const Stages := preload("res://data/stages.gd")
 const PrologueScript := preload("res://scripts/world/prologue.gd")
 const FeatherHUDScript := preload("res://scripts/ui/feather_hud.gd")
 const MemoryIntroScript := preload("res://scripts/ui/memory_intro_cinematic.gd")
+const DeathVeilScript := preload("res://scripts/ui/death_veil.gd")
+const PLAYER_START := Vector3(0.0, 0.0, 2.5)
+## v3.6: the corridor past the Archangel is sealed until her talk is over.
+const ANGEL_GATE_DZ := 2.6
 const END_Z := -84.5
 
 const MEMORY_RES := {
@@ -56,6 +60,11 @@ var _world_env: Environment
 var _sky_mat: ShaderMaterial
 var _tutorial_ghost_spawned := false
 var _door_prox_leak := {}
+var death_veil: DeathVeil
+var _dying := false
+var deaths := 0
+var _gate_hint_cd := 0.0
+var _gate_hint_t := 0.0
 
 
 func _ready() -> void:
@@ -245,6 +254,14 @@ func _build_ui() -> void:
 	intro_cinematic.name = "MemoryIntroCinematic"
 	add_child(intro_cinematic)
 
+	death_veil = DeathVeilScript.new()
+	death_veil.name = "DeathVeil"
+	add_child(death_veil)
+	if player:
+		hud.set_health(player.hp, player.max_hp)
+		player.hp_changed.connect(hud.set_health)
+		player.died.connect(_on_player_died)
+
 
 func _on_memory_resolved_world(_id: StringName, _r: bool) -> void:
 	_update_world_morality()
@@ -299,6 +316,8 @@ func _tick_ghosts(delta: float) -> void:
 func _process(delta: float) -> void:
 	_t += delta
 	_barrier_cd = maxf(0.0, _barrier_cd - delta)
+	_gate_hint_cd = maxf(0.0, _gate_hint_cd - delta)
+	_gate_hint_t = maxf(0.0, _gate_hint_t - delta)
 	_tick_ghosts(delta)
 	_sync_sprite_billboards(player.overhead_active)
 	_update_esinti_goal()
@@ -309,8 +328,10 @@ func _process(delta: float) -> void:
 			var want_sc := 1.48 if player.overhead_active else 1.0
 			orb.scale = orb.scale.lerp(Vector3.ONE * want_sc, delta * 6.0)
 
-	if _ended or room.is_active or _entering_door or prologue.is_playing or (intro_cinematic and intro_cinematic.is_playing):
+	if _dying or _ended or room.is_active or _entering_door or prologue.is_playing or (intro_cinematic and intro_cinematic.is_playing):
 		return
+
+	_apply_angel_gate()
 
 	if player.global_position.z <= END_Z:
 		_ended = true
@@ -356,6 +377,8 @@ func _process(delta: float) -> void:
 			hud.set_objective("Eşik'ten Geç")
 
 	var prompt_txt := ""
+	if _gate_hint_t > 0.0 and not corridor.angel_talked:
+		prompt_txt = "Önce Baş Melek ile konuş"
 	if corridor.is_near_archangel(player):
 		prompt_txt = "[E] Baş Melek ile Konuş"
 	else:
@@ -374,7 +397,7 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _ended or room.is_active or _entering_door or prologue.is_playing or (intro_cinematic and intro_cinematic.is_playing):
+	if _dying or _ended or room.is_active or _entering_door or prologue.is_playing or (intro_cinematic and intro_cinematic.is_playing):
 		return
 	if Dialog.is_open or PauseMenu.is_open or player.is_locked():
 		return
@@ -401,6 +424,76 @@ func _unhandled_input(event: InputEvent) -> void:
 	# v3.5: nothing to talk to here -> E calls Esinti (same as F / Sol Tık)
 	get_viewport().set_input_as_handled()
 	player.call_esinti()
+
+
+# ------------------------------------------------------------------ v3.6 Angel gate
+func angel_gate_z() -> float:
+	return corridor.angel_pos.z - ANGEL_GATE_DZ
+
+
+## Invisible barrier just past the Archangel's dais until her talk is over; the first
+## memory door (z -24) sits behind it, so the way forward stays closed.
+func _apply_angel_gate() -> void:
+	if corridor.angel_talked or player == null:
+		return
+	var gz := angel_gate_z()
+	if player.global_position.z < gz:
+		player.global_position.z = gz
+		player.velocity.z = maxf(player.velocity.z, 0.0)
+		if _gate_hint_cd <= 0.0:
+			_gate_hint_cd = 2.4
+			_gate_hint_t = 2.2
+			Audio.play_sfx("whisper", -11.0, 1.1)
+			if player.has_method("set_expression"):
+				player.set_expression(&"surprised", 0.8)
+
+
+# ------------------------------------------------------------------ v3.6 Death / checkpoint
+## Where the spirit wakes up after Araf pulls it back (corridor). The current memory room
+## uses its own entry point (MemoryRoom3D.respawn_player).
+func corridor_checkpoint() -> Vector3:
+	var cp := PLAYER_START
+	for d in doors:
+		if d.resolved:
+			cp = Vector3(d.interact_pos().x * 0.65, 0.0, d.global_position.z)
+	return cp
+
+
+func _on_player_died() -> void:
+	if _dying:
+		return
+	_dying = true
+	deaths += 1
+	player.lock()
+	if hud:
+		hud.set_prompt("")
+	Audio.play_sfx("black_wisp", -4.0, 0.8)
+	Audio.play_sfx("heartbeat", -8.0)
+	Audio.set_music_muffled(true, 0.4)
+	await death_veil.ink_in(1.1)
+
+	var in_room := room != null and room.is_active
+	var shades := 0
+	if not in_room:
+		shades = get_tree().get_nodes_in_group("ghosts").size()
+		clear_all()
+		player.global_position = corridor_checkpoint()
+		player.set_corridor_bounds()
+	else:
+		room.respawn_player(player)
+	player.velocity = Vector3.ZERO
+	player.knockback(Vector2.ZERO)
+	player.heal_full()
+	player.reset_expression()
+	player.snap_camera()
+	await get_tree().create_timer(1.3, false).timeout
+	Audio.set_music_muffled(false, 0.6)
+	await death_veil.ink_out(0.9)
+	if not in_room and shades > 0:
+		queue_ghosts(mini(shades, 2))
+		_ghost_cd = 3.0
+	player.unlock()
+	_dying = false
 
 
 ## v3.5: where the Esinti guide should lead the spirit next.
@@ -465,6 +558,8 @@ func open_door(door: MemoryDoor3D) -> void:
 	if ok_redeemed and door.data.ghosts_on_redeem > 0:
 		queue_ghosts(door.data.ghosts_on_redeem)
 
+	# v3.6: a finished memory restores every spirit spark
+	player.heal_full()
 	if atm:
 		atm.reset_mood(0.6)
 		await atm.fade_in(0.35)

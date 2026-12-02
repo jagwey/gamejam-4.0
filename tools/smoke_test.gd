@@ -134,6 +134,35 @@ func _resolve_room(main: Node, dialog: Node, choice_idx: int, play_mg: bool = tr
 					g2 += 1
 				_check(r.mg_letter_collected == 6, "letter: 6 3D pieces collected (got %d)" % r.mg_letter_collected)
 			&"call":
+				_check(r.mg_crowd_nodes.size() == 4, "call: 4 purple shades in the bar")
+				var pl2: Node = main.player
+				pl2.heal_full()
+				pl2._invuln = 0.0
+				var hunter: Node3D = r.mg_crowd_nodes[0]
+				var d0 := hunter.global_position.distance_to(pl2.global_position)
+				await create_timer(0.7).timeout
+				_check(hunter.global_position.distance_to(pl2.global_position) < d0 - 0.2, "call: shade drifts toward the spirit")
+				pl2._invuln = 0.0
+				var hp0: int = pl2.hp
+				pl2.global_position = hunter.global_position + Vector3(0.25, 0.0, 0.2)
+				await _frames(4)
+				_check(pl2.hp < hp0, "call: shade contact costs a heart")
+				pl2.call_esinti()
+				await _frames(3)
+				var scattered := 0
+				for cr in r.mg_crowd_nodes:
+					if float(cr.get_meta("scatter_t", 0.0)) > 1.0:
+						scattered += 1
+				_check(scattered >= 1, "call: Esinti scatters the shades (%d)" % scattered)
+				pl2.cancel_wind()
+				pl2._invuln = 0.0
+				pl2.hp = 1
+				pl2.take_damage(1, null)
+				var rd := Time.get_ticks_msec() + 9000
+				while main._dying and Time.get_ticks_msec() < rd:
+					await create_timer(0.05).timeout
+				_check(r.is_active and r.in_minigame and pl2.hp == pl2.max_hp and not pl2.is_locked(), "call: in-room fall → respawn, minigame kept")
+				_check(pl2.global_position.distance_to(r.STAGE_ORIGIN + Vector3(0.0, 0.0, 1.35)) < 0.9, "call: respawned at the room entrance")
 				main.player.global_position = r.mg_phone_pos
 				await _frames(2)
 				await _send_action("interact")
@@ -289,6 +318,12 @@ func _run() -> void:
 	await _inspect_echo(main.player, main.echoes[0], dialog)
 	_check(main.echoes[0].inspected, "echo 1 (photo): inspected + choice resolved")
 
+	# ---- v3.6: Archangel gate — the corridor is closed until the angel has been heard
+	main.player.global_position = Vector3(0.0, 0.0, main.corridor.angel_pos.z - 6.0)
+	await _frames(3)
+	_check(main.player.global_position.z >= main.angel_gate_z() - 0.1, "angel gate: blocked before talking (z=%0.1f)" % main.player.global_position.z)
+	_check(main._gate_hint_t > 0.0, "angel gate: 'Önce Baş Melek ile konuş' hint shown")
+
 	# ---- Archangel Q&A
 	main.player.global_position = main.corridor.angel_pos + Vector3(0, 0, 2.2)
 	await _frames(2)
@@ -340,6 +375,40 @@ func _run() -> void:
 	while main.player.wind_active and Time.get_ticks_msec() < back_deadline:
 		await process_frame
 	_check(not main.player.wind_active and not main.player.esinti.dispatching, "esinti: recalled and returned to the spirit")
+	main.clear_all()
+
+	main.player.global_position = Vector3(0.0, 0.0, main.corridor.angel_pos.z - 6.0)
+	await _frames(3)
+	_check(main.player.global_position.z < main.angel_gate_z() - 1.0, "angel gate: opens after the talk")
+
+	# ---- v3.6 Health: hit → i-frames → death → ink veil → checkpoint respawn (never a game over)
+	var pl: Node = main.player
+	pl.heal_full()
+	pl._invuln = 0.0
+	pl.global_position = Vector3(0.6, 0.0, -18.0)
+	await _frames(2)
+	_check(pl.hp == pl.max_hp and pl.max_hp >= 3 and pl.max_hp <= 5, "health: %d full hearts" % pl.max_hp)
+	_check(main.hud.get_health_shown() == pl.hp, "health: HUD shows the hearts")
+	_check(pl.take_damage(1, null) and pl.hp == pl.max_hp - 1 and pl.is_invulnerable(), "health: hit costs a heart + i-frames")
+	_check(not pl.take_damage(1, null) and pl.hp == pl.max_hp - 1, "health: i-frames block an instant 2nd hit")
+	await _frames(2)
+	_check(main.hud.get_health_shown() == pl.hp, "health: HUD updated after the hit")
+	var hg := 0
+	while pl.hp > 0 and hg < 10:
+		pl._invuln = 0.0
+		pl.take_damage(1, null)
+		await _frames(1)
+		hg += 1
+	_check(pl.dead, "health: 0 HP → spirit falls")
+	await _frames(4)
+	_check(main._dying and main.death_veil.is_playing, "death: ink veil plays")
+	_check(main.death_veil.get_text() == "Araf seni geri çekti…", "death: 'Araf seni geri çekti…' line")
+	var dd := Time.get_ticks_msec() + 9000
+	while main._dying and Time.get_ticks_msec() < dd:
+		await create_timer(0.05).timeout
+	_check(not main._dying and not pl.dead and pl.hp == pl.max_hp and not pl.is_locked(), "death: respawned with full HP & free")
+	_check(pl.global_position.distance_to(main.corridor_checkpoint()) < 0.9, "death: back at the corridor checkpoint")
+	_check(main.is_inside_tree() and main.echoes[0].inspected, "death: same run kept (no restart / game over)")
 	main.clear_all()
 
 	# ---- Door 1: Cat (True 3D Diorama check + Cinematic + Inspect Clue + Redeem + Borek Bowl)
@@ -406,7 +475,8 @@ func _run() -> void:
 	await _enter_door(main, 3)
 	var crash_stage = main.room.get_node_or_null("RoomStage_crash")
 	_check(crash_stage != null and crash_stage.get_node_or_null("Backdrop25D") == null, "room crash: zero Backdrop25D (true 3D diorama)")
-	await _resolve_room(main, dialog, 1, false)
+	await _resolve_room(main, dialog, main.room.SELFISH_PICK, false)
+	_check(main.room.selfish_shown, "crash: 'BENCİLSİN' card replaces the events (void path)")
 	_check(game_state.memory_results.get(&"crash", true) == false, "memory 4 (crash): failed cleanly")
 	_check(main.player._wing_stage == 4, "wings: mended a step per memory feather (stage 4)")
 	main.clear_all()
@@ -440,6 +510,50 @@ func _run() -> void:
 		m2.queue_free()
 		await _frames(3)
 
+	# ---- v3.6: Pause → "Ana Menüye Dön" with a dialog open, then every title button
+	game_state.reset()
+	var m3: Node = load("res://scenes/world3d/main_3d.tscn").instantiate()
+	m3.skip_intro = true
+	root.add_child(m3)
+	current_scene = m3
+	await _frames(4)
+	dialog.play(PackedStringArray(["Test satırı bir.", "Test satırı iki."]), "Esinti")
+	await _frames(3)
+	pause_menu.open_pause()
+	await _frames(2)
+	_check(pause_menu.is_open and paused, "pause: opens over gameplay")
+	pause_menu._title_return_btn.pressed.emit()
+	var td := Time.get_ticks_msec() + 5000
+	while (current_scene == null or current_scene.name != "Title") and Time.get_ticks_msec() < td:
+		await process_frame
+	await _frames(6)
+	_check(current_scene != null and current_scene.name == "Title", "ana menü: title scene loaded")
+	_check(not paused and not pause_menu.is_open and not pause_menu.visible, "ana menü: unpaused & menu hidden")
+	_check(not dialog.is_open, "ana menü: no dialog left over the title")
+	_check(not is_instance_valid(m3), "ana menü: gameplay scene freed")
+	var t2: Node = current_scene
+	if t2 and t2.name == "Title":
+		t2.settings_button.pressed.emit()
+		await _frames(3)
+		_check(pause_menu.is_open, "title: AYARLAR opens settings")
+		pause_menu.close()
+		await _frames(2)
+		t2.credits_button.pressed.emit()
+		await _frames(5)
+		_check(t2._credits_open, "title: EKİP rolls the credits")
+		var cd := Time.get_ticks_msec() + 20000
+		while t2._credits_open and Time.get_ticks_msec() < cd:
+			await _send_action("skip_dialog")
+			await create_timer(0.1).timeout
+		_check(not t2._credits_open, "title: credits close back to the menu")
+		_check(t2.quit_button.pressed.get_connections().size() > 0, "title: ÇIKIŞ wired to quit")
+		t2.start_button.pressed.emit()
+		td = Time.get_ticks_msec() + 6000
+		while (current_scene == null or current_scene == t2 or not is_instance_valid(current_scene)) and Time.get_ticks_msec() < td:
+			await process_frame
+		await _frames(4)
+		_check(current_scene != null and current_scene.get("corridor") != null, "title: BAŞLA starts the 3D game")
+
 	print("SMOKE RESULT: ", "FAILED" if _failed else "PASSED")
 	quit(1 if _failed else 0)
 
@@ -469,6 +583,7 @@ func _end_and_check(main: Node, expected: StringName, check_team: bool) -> void:
 	var ending: Node = main.ending
 	ending.epilogue_seconds = 0.2
 	ending.credits_enabled = check_team
+	main.corridor.angel_talked = true
 	main.player.global_position = Vector3(0.0, 0.0, main.END_Z)
 	await _frames(5)
 	_check(ending.is_playing, "%s: 3D ending started at portal" % expected)
@@ -494,10 +609,11 @@ func _end_and_check(main: Node, expected: StringName, check_team: bool) -> void:
 		await create_timer(0.05).timeout
 
 	_check(saw_epilogue and ending.epilogue_shown, "%s: epilogue played" % expected)
+	_check(ending.epilogue_cards_shown.size() == 2 and ending.epilogue_cards_shown[0] == "Onun bir adı yoktu." 		and ending.epilogue_cards_shown[1] == "Çünkü o, hepimizin içindeki iyiyi ve kötüyü simgeliyordu.", "%s: both epilogue cards shown in order" % expected)
 	_check(ending.kind == expected, "ending kind == %s (got %s)" % [expected, ending.kind])
 	_check(ending.quote_text() == ending.QUOTES[expected], "%s: quote shown cleanly" % expected)
 	_check(ending.restart_visible(), "%s: [R] / [M] prompt shown" % expected)
 	if check_team:
 		_check(saw_credits, "credits: rolled")
-		for member in ["OSMAN", "FATİH", "AYDIN", "ARDA", "EDA"]:
+		for member in ["Ali Osman Sönmezgül", "Fatih Kaya", "Mehmet Aydın Güzel", "Arda Berk Demiröz", "Zeynep Eda"]:
 			_check(names.has(member), "credits: includes %s" % member)
